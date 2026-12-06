@@ -1560,12 +1560,12 @@ function questionsFromText(txt) {
 }
 
 async function viewQuestions() {
-  let [list, sets] = await Promise.all([rpc('admin_list_questions'), rpc('admin_list_sets')]);
-  let fcat = '', fq = '', cur = 'all'; const sel = new Set();
-  const holder = h('div'), setBar = h('div', { class: 'setbar' }), bulk = h('div'), cnt = h('span', { class: 'chip' });
+  let [list, sets, cfgS] = await Promise.all([rpc('admin_list_questions'), rpc('admin_list_sets'), rpc('admin_get_settings')]);
+  let fcat = '', fq = '', cur = 'all', fcustom = false; const sel = new Set();
+  const holder = h('div'), setBar = h('div', { class: 'setbar' }), bulk = h('div'), cnt = h('span', { class: 'chip' }), timeNote = h('div', { class: 'hint noprint' });
   const setOf = id => sets.find(z => z.id === id), inSet = id => list.filter(q => q.set_id === id);
   const defaultSet = () => cur !== 'all' ? cur : (sets.find(z => z.used) || sets[0]).id;
-  const visible = () => list.filter(q => (cur === 'all' || q.set_id === cur) && (!fcat || q.category === fcat) && (!fq || q.text.includes(fq)));
+  const visible = () => list.filter(q => (cur === 'all' || q.set_id === cur) && (!fcat || q.category === fcat) && (!fq || q.text.includes(fq)) && (!fcustom || q.seconds != null));
 
   const drawSets = () => mount(setBar,
     h('button', { class: 'btn sm ' + (cur === 'all' ? '' : 'ghost'), onclick: () => { cur = 'all'; draw(); } }, `الكل (${list.length})`),
@@ -1594,7 +1594,7 @@ async function viewQuestions() {
       h('div', { class: 'row sp' }, h('div', { class: 'row grow', style: { flexWrap: 'nowrap', alignItems: 'flex-start' } },
         h('input', { type: 'checkbox', class: 'pick', checked: sel.has(q.id), 'aria-label': 'تحديد السؤال', onchange: e => { e.target.checked ? sel.add(q.id) : sel.delete(q.id); drawBulk(); } }), h('div', { class: 'bold grow' }, q.text)),
         h('div', { class: 'row' }, cur === 'all' ? h('span', { class: 'chip gray' }, setOf(q.set_id)?.name ?? '—') : null, h('span', { class: 'chip gold' }, CATS[q.category]),
-        !q.active ? h('span', { class: 'chip gray' }, 'معطّل') : null, q.points != null ? h('span', { class: 'chip' }, q.points + ' نقطة') : null, q.seconds != null ? h('span', { class: 'chip' }, q.seconds + ' ث') : null)),
+        !q.active ? h('span', { class: 'chip gray' }, 'معطّل') : null, q.points != null ? h('span', { class: 'chip' }, q.points + ' نقطة') : null, q.seconds != null ? h('span', { class: 'chip gold' }, 'وقت خاص: ' + q.seconds + ' ث') : null)),
       h('ol', null, q.options.map(o => h('li', { class: o.id === q.correct_option_id ? 'right' : '' }, o.text, o.id === q.correct_option_id ? ' ✓' : ''))),
       q.explanation ? h('div', { class: 'hint' }, 'الشرح: ' + q.explanation) : null,
       h('div', { class: 'row mt' }, h('button', { class: 'btn sm', onclick: () => questionEditor(q) }, 'تعديل'),
@@ -1605,6 +1605,9 @@ async function viewQuestions() {
           if (!(await confirmDlg({ title: 'حذف السؤال؟', text: q.text, ok: 'حذف', danger: true }))) return;
           await rpc('admin_delete_question', { p_id: q.id }); list = list.filter(x => x.id !== q.id); sel.delete(q.id); draw(); toast('تم الحذف', 'ok');
         }))))) : h('p', { class: 'muted center' }, 'لا توجد أسئلة مطابقة.'));
+    const custom = list.filter(q => q.seconds != null).length;
+    mount(timeNote, `⏱ وقت السؤال الافتراضي ${cfgS.default_seconds} ثانية، وتتبعه كل الأسئلة`, custom ? ` عدا ${custom} سؤالاً لها وقت خاص (تظهر بعلامة «وقت خاص»). ` : ' (لا يوجد سؤال بوقت خاص). ',
+      custom ? h('a', { href: '#', onclick: e => { e.preventDefault(); fcustom = !fcustom; draw(); } }, fcustom ? 'عرض كل الأسئلة' : 'عرض ذوات الوقت الخاص فقط') : null);
     const act = list.filter(q => q.active).length;
     cnt.textContent = cur === 'all' ? `${list.length} سؤال (${act} مفعّل)` : `${f.length} سؤال في «${setOf(cur)?.name}»`;
   };
@@ -1631,7 +1634,7 @@ async function viewQuestions() {
         visible().map(q => [q.text, CATS[q.category], ...[0, 1, 2, 3, 4, 5].map(i => q.options[i]?.text ?? ''), q.options.findIndex(o => o.id === q.correct_option_id) + 1, q.explanation ?? '', q.points ?? '', q.seconds ?? '', q.active ? 'مفعّل' : 'معطّل', setOf(q.set_id)?.name ?? '']));
     })), cnt),
     h('div', { class: 'card' }, h('div', { class: 'small bold mb' }, 'مجموعات الأسئلة (رصيد الأسئلة)'), setBar,
-      h('p', { class: 'hint' }, '● = مجموعة مستخدمة في الرحلة الحالية (تُحدَّد من الإعدادات). أسئلة المجموعات غير المحددة تبقى محفوظة لرحلات قادمة.')),
+      h('p', { class: 'hint' }, '● = مجموعة مستخدمة في الرحلة الحالية (تُحدَّد من الإعدادات). أسئلة المجموعات غير المحددة تبقى محفوظة لرحلات قادمة.'), timeNote),
     h('div', { class: 'toolbar' }, h('input', { class: 'input', placeholder: 'بحث في الأسئلة', oninput: e => { fq = e.target.value.trim(); draw(); } }),
       h('select', { class: 'input', onchange: e => { fcat = e.target.value; draw(); } }, h('option', { value: '' }, 'كل التصنيفات'), Object.entries(CATS).map(([k, l]) => h('option', { value: k }, l)))), bulk, holder);
   draw();
@@ -1675,7 +1678,7 @@ async function viewQuestions() {
   function previewQuestion(q) {
     const m = modal([h('div', { class: 'small muted mb' }, 'هكذا يظهر السؤال للمشترك (الاختيارات تُخلط عشوائياً لكل مشترك)'),
       h('div', { class: 'prog' }, h('span', null, 'السؤال 1 من 8'), h('div', { class: 'bar' }, h('i', { style: { width: '12%' } }))),
-      h('div', { class: 'timer row' }, h('div', { class: 'bar grow' }, h('i', { style: { width: '70%' } })), h('div', { class: 'secs num' }, q.seconds ?? 20)),
+      h('div', { class: 'timer row' }, h('div', { class: 'bar grow' }, h('i', { style: { width: '70%' } })), h('div', { class: 'secs num' }, q.seconds ?? cfgS.default_seconds)),
       h('div', { class: 'card' }, h('div', { class: 'qcat' }, h('span', { class: 'chip gold' }, CATS[q.category])), h('div', { class: 'qtext' }, q.text),
         h('div', { class: 'opts' }, q.options.map((o, i) => h('div', { class: 'opt' }, h('span', { class: 'k' }, LETTERS[i]), h('span', { class: 'grow' }, o.text))))),
       h('button', { class: 'btn ghost block', onclick: () => m.close() }, 'إغلاق')]);
