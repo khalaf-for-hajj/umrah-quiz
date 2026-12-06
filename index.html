@@ -969,14 +969,15 @@ function stateBanner() {
   if (st === 'draft') return alertEl('info', 'المسابقة لم تُفتح بعد. ترقّب فتحها من مشرف الحملة.');
   if (st === 'scheduled') {
     const c = h('b', { class: 'num' });
-    onLeave(countdown(c, CFG.starts_at, () => setTimeout(refreshHome, 800)));
+    // يُشغَّل بعد أن تُركَّب الشاشة: screen() تُفرّغ مؤقتات الشاشة السابقة عند بدء تنفيذها، فتسجيل المؤقت هنا مباشرة كان يُلغيه فيتجمّد العدّاد
+    setTimeout(() => { if (c.isConnected) onLeave(countdown(c, CFG.starts_at, () => setTimeout(refreshHome, 800))); }, 0);
     return h('div', { class: 'alert warn center' }, 'تبدأ المسابقة بعد', h('div', { style: { fontSize: '1.7rem' } }, c));
   }
   if (st === 'open') return alertEl('ok', 'المسابقة مفتوحة الآن. أدخل رقم جوالك للمشاركة.');
   if (st === 'closed') return alertEl('warn', 'انتهت المسابقة. سيُعلن عن النتائج قريباً بإذن الله.');
   return alertEl('info', 'نُشرت النتائج! أدخل رقم جوالك لتعرف ترتيبك وأسماء الفائزين.');
 }
-async function refreshHome() { try { await loadConfig(); } catch { /* */ } showLogin(); }
+async function refreshHome() { const typed = $('input[type=tel]')?.value || ''; try { await loadConfig(); } catch { /* */ } showLogin(typed); }
 
 /* ---------------------------- الدخول ---------------------------- */
 function showLogin(prefill = '') {
