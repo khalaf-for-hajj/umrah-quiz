@@ -120,6 +120,10 @@ textarea.input{min-height:90px;resize:vertical}
 .lb li.me{background:var(--gold-l);border-radius:10px;border:2px solid var(--gold);font-weight:800}
 .lb .rk{flex:none;width:36px;height:36px;border-radius:50%;background:var(--p-l);display:grid;place-items:center;font-weight:800;color:var(--p-d)}
 .lb li:nth-child(1) .rk{background:var(--gold);color:#3a2e07} .lb .pt{font-weight:800;color:var(--p-d)}
+.hideans .qcard li.right{color:inherit;font-weight:400} .hideans .tick,.hideans .exp{display:none}
+.setbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.bulk{background:var(--gold-l);border:1px solid var(--gold);border-radius:12px;padding:8px 12px;margin-bottom:10px}
+.qcard .pick{width:22px;height:22px;accent-color:var(--p);flex:none;margin-inline-end:6px}
 .rev{border-right:5px solid var(--line);padding:8px 12px;margin-bottom:10px;background:#fff;border-radius:10px}
 .rev.ok{border-color:var(--ok)} .rev.bad{border-color:var(--bad)}
 .rev .a{font-size:.95rem} .rev .e{font-size:.9rem;color:var(--muted);background:var(--p-xl);border-radius:8px;padding:6px 10px;margin-top:6px}
@@ -444,7 +448,7 @@ const serverNow = () => Date.now() + (CFG?.skew || 0);
 function brandHeader(extra) {
   return h('header', { class: 'top' }, h('div', { class: 'in' },
     h('img', { src: CFG.logo, alt: 'شعار الحملة' }),
-    h('div', { class: 'grow' }, h('div', { class: 'name' }, CFG.campaign_name), h('div', { class: 'sub' }, 'مسابقة المعتمرين')), extra));
+    h('div', { class: 'grow' }, h('div', { class: 'name' }, CFG.campaign_name), h('div', { class: 'sub' }, CFG.trip_name ? `مسابقة المعتمرين · ${CFG.trip_name}` : 'مسابقة المعتمرين')), extra));
 }
 function modeBars() {
   return [DEMO && h('div', { class: 'demo-bar' }, '⚠️ وضع تجريبي: البيانات محلية في هذا المتصفح فقط (لمعاينة الواجهة). اضبط Supabase في قسم CONFIG للتشغيل الفعلي.'),
@@ -467,7 +471,7 @@ function countdown(node, iso, onDone) {
    لمعاينة الواجهة فقط — لا أمان فيه ولا يُستعمل في التشغيل الفعلي.
    ===================================================================== */
 function createLocalBackend() {
-  const KEY = 'kq_demo_db_v1';
+  const KEY = 'kq_demo_db_v2';
   const uid = () => crypto.randomUUID ? crypto.randomUUID() : 'id' + Math.random().toString(36).slice(2) + Date.now().toString(36);
   const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const iso = t => t ? new Date(t).toISOString() : null;
@@ -488,13 +492,15 @@ function createLocalBackend() {
   const seed = () => {
     const d = {
       settings: { campaign_name: 'حملة الخلف', logo_data: null, logo_version: 0, primary_color: '#2b7a70', status: 'draft', results_published: false,
-        starts_at: null, ends_at: null, closed_at: null, self_register: true, show_score: true, show_correct: false, leaderboard_size: 10,
-        base_points: 100, speed_bonus: 50, default_seconds: 20, questions_per_attempt: null, test_mode: false },
+        starts_at: null, ends_at: null, closed_at: null, self_register: true, show_score: true, leaderboard_size: 10,
+        base_points: 100, speed_bonus: 50, default_seconds: 20, questions_per_attempt: null, test_mode: false,
+        trip_name: null, question_set_ids: [1], review_enabled: false, review_token: uid().replace(/-/g, '').slice(0, 32) },
       buses: [{ id: 1, name: '1' }, { id: 2, name: '2' }], nextBus: 3, participants: [], questions: [], attempts: [],
+      sets: [{ id: 1, name: 'المجموعة الأولى' }], nextSet: 2, trips: [],
     };
     SEED_Q.forEach(([text, category, opts, ci, explanation]) => {
       const options = opts.map(t => ({ id: uid(), text: t }));
-      d.questions.push({ id: uid(), text, category, explanation, points: null, seconds: null, active: true, created_at: Date.now(), options, correct_option_id: options[ci].id });
+      d.questions.push({ id: uid(), set_id: 1, text, category, explanation, points: null, seconds: null, active: true, created_at: Date.now(), options, correct_option_id: options[ci].id });
     });
     [['أحمد الخلف', '0500000001', 'M', 1], ['سارة محمد', '0500000002', 'F', 1], ['خالد العلي', '0500000003', 'M', 2], ['نورة السالم', '0500000004', 'F', 2], ['فهد الراشد', '0500000005', 'M', 1], ['ليلى حسن', '0500000006', 'F', 2]]
       .forEach(([name, ph, gender, bus_id]) => d.participants.push({ id: uid(), phone: normalizePhone(ph), name, gender, bus_id, source: 'import', is_test: false, created_at: Date.now() }));
@@ -582,10 +588,13 @@ function createLocalBackend() {
     if (ci == null || ci < 0 || ci >= opts.length) fail('حدد الإجابة الصحيحة');
     const seen = new Set();
     opts.forEach(o => { const t = cleanName(o.text).toLowerCase(); if (!t) fail('اختيار فارغ'); if (seen.has(t)) fail('اختيارات مكررة'); seen.add(t); });
+    const setId = p.set_id == null || p.set_id === '' ? null : +p.set_id;
+    if (setId != null && !db.sets.some(z => z.id === setId)) fail('مجموعة الأسئلة غير موجودة');
     let Q = p.id ? db.questions.find(x => x.id === p.id) : null;
     if (p.id && !Q) fail('السؤال غير موجود');
     if (Q && hasReal(Q.id) && (Q.options.length !== opts.length || opts.some(o => !o.id || !Q.options.some(x => x.id === o.id)))) fail('لا يمكن إضافة أو حذف اختيارات بعد بدء المسابقة');
-    if (!Q) { Q = { id: uid(), created_at: Date.now(), active: true }; db.questions.push(Q); }
+    if (!Q) { Q = { id: uid(), created_at: Date.now(), active: true, set_id: setId ?? S().question_set_ids[0] ?? db.sets[0].id }; db.questions.push(Q); }
+    else if (setId != null) Q.set_id = setId;
     Object.assign(Q, { text, category: cat, explanation: cleanName(p.explanation) || null,
       points: p.points === '' || p.points == null ? null : +p.points, seconds: p.seconds === '' || p.seconds == null ? null : +p.seconds });
     if (p.active != null) Q.active = !!p.active;
@@ -598,7 +607,7 @@ function createLocalBackend() {
     get_public_config() {
       const s = S();
       const nat = n => /^\d{1,9}$/.test(n.trim()) ? [0, +n] : [1, 0];
-      return { ok: true, server_now: iso(Date.now()), campaign_name: s.campaign_name, primary_color: s.primary_color, logo_version: s.logo_version,
+      return { ok: true, server_now: iso(Date.now()), campaign_name: s.campaign_name, trip_name: s.trip_name, primary_color: s.primary_color, logo_version: s.logo_version,
         has_logo: !!s.logo_data, logo: s.logo_data, state: state(), test_mode: s.test_mode, starts_at: iso(s.starts_at), ends_at: iso(s.ends_at),
         self_register: s.self_register, show_score: s.show_score, leaderboard_size: s.leaderboard_size,
         buses: [...db.buses].sort((a, b) => nat(a.name)[0] - nat(b.name)[0] || nat(a.name)[1] - nat(b.name)[1] || a.name.localeCompare(b.name)) };
@@ -630,7 +639,7 @@ function createLocalBackend() {
       const st = state();
       if (!canPlay()) return st === 'draft' ? err('not_open', 'المسابقة لم تُفتح بعد') : st === 'scheduled' ? err('not_started', 'المسابقة لم تبدأ بعد') : err('closed', 'انتهت المسابقة');
       const s = S();
-      let pool = shuffle(db.questions.filter(q => q.active && q.correct_option_id && q.options.length >= 2));
+      let pool = shuffle(db.questions.filter(q => q.active && s.question_set_ids.includes(q.set_id) && q.correct_option_id && q.options.length >= 2));
       if (s.questions_per_attempt) pool = pool.slice(0, s.questions_per_attempt);
       if (!pool.length) return err('no_questions', 'لا توجد أسئلة جاهزة بعد. تواصل مع مشرف الحملة');
       pool = shuffle(pool);
@@ -652,18 +661,17 @@ function createLocalBackend() {
       const q = a.qs[p_idx]; if (!q) return err('bad_idx', 'سؤال غير صالح');
       if (p_idx < a.cur_idx) return { ok: true, status: 'in_progress', duplicate: true, late: q.status === 'timeout' && p_option != null, question: payload(a) };
       if (p_idx > a.cur_idx) return err('bad_idx', 'سؤال غير صالح');
-      const s = S(), Q = db.questions.find(x => x.id === q.question_id); let fb = null;
+      const Q = db.questions.find(x => x.id === q.question_id);
       if (p_option == null) timeout(q);
       else {
         const o = a.opts[q.question_id].find(x => x.token === p_option); if (!o) return err('invalid_option', 'اختيار غير صالح');
         const el = clamp(Date.now() - q.shown_at, 0, q.seconds * 1000), ok = o.option_id === Q.correct_option_id;
         Object.assign(q, { status: 'answered', chosen: o.option_id, is_correct: ok, elapsed_ms: el, points: ok ? q.base + Math.round(q.bonus * (1 - el / (q.seconds * 1000))) : 0 });
-        if (s.show_correct) fb = { correct: ok, correct_token: a.opts[q.question_id].find(x => x.option_id === Q.correct_option_id).token };
       }
       a.cur_idx = p_idx + 1;
-      if (a.cur_idx >= a.total_questions) { finish(a, Date.now()); return { ok: true, status: 'finished', feedback: fb, summary: summary(a) }; }
-      a.qs[a.cur_idx].shown_at = Date.now() + (fb ? 2000 : 0); recalc(a);
-      return { ok: true, status: 'in_progress', feedback: fb, question: payload(a) };
+      if (a.cur_idx >= a.total_questions) { finish(a, Date.now()); return { ok: true, status: 'finished', summary: summary(a) }; }
+      a.qs[a.cur_idx].shown_at = Date.now(); recalc(a);
+      return { ok: true, status: 'in_progress', question: payload(a) };
     },
     get_my_result({ p_phone, p_token }) {
       const ph = normalizePhone(p_phone); if (!ph) return err('invalid_phone', 'رقم الجوال غير صحيح');
@@ -673,13 +681,8 @@ function createLocalBackend() {
       if (!a.finished_at) return { ok: true, status: 'in_progress', state: st };
       if (st !== 'published') return { ok: true, status: 'finished', state: st, points: S().show_score && a.token === p_token ? a.total_points : null };
       const rk = ranking(), me = rk.find(r => r.participant_id === p.id);
-      const review = a.qs.map(q => {
-        const Q = db.questions.find(x => x.id === q.question_id);
-        return { n: q.idx + 1, text: Q.text, category: Q.category, status: q.status, is_correct: !!q.is_correct, points: q.points,
-          chosen_text: Q.options.find(o => o.id === q.chosen)?.text ?? null, correct_text: Q.options.find(o => o.id === Q.correct_option_id)?.text ?? null, explanation: Q.explanation };
-      });
       return { ok: true, status: 'published', state: st, name: p.name, bus_name: busName(p.bus_id), rank: me.rnk, ranked_total: rk.length, points: a.total_points,
-        correct_count: a.correct_count, total_questions: a.total_questions, total_ms: a.total_ms, review };
+        correct_count: a.correct_count, total_questions: a.total_questions, total_ms: a.total_ms };
     },
     get_leaderboard({ p_phone, p_gender }) {
       if (state() !== 'published') return err('not_published', 'لم تُنشر النتائج بعد');
@@ -704,7 +707,15 @@ function createLocalBackend() {
       const st = 'starts_at' in p ? (p.starts_at ? Date.parse(p.starts_at) : null) : s.starts_at, en = 'ends_at' in p ? (p.ends_at ? Date.parse(p.ends_at) : null) : s.ends_at;
       if (st && en && en <= st) fail('وقت النهاية يجب أن يكون بعد وقت البداية');
       if (p.test_mode && !s.test_mode && !['draft', 'scheduled'].includes(state())) fail('وضع التجربة متاح فقط قبل فتح المسابقة');
-      for (const k of ['campaign_name', 'primary_color', 'self_register', 'show_score', 'show_correct', 'leaderboard_size', 'base_points', 'speed_bonus', 'default_seconds', 'test_mode'])
+      if ('question_set_ids' in p) {
+        const ids = [...new Set((p.question_set_ids || []).map(Number))].sort((x, y) => x - y);
+        if (!ids.length) fail('اختر مجموعة أسئلة واحدة على الأقل');
+        if (ids.some(i => !db.sets.some(z => z.id === i))) fail('مجموعة أسئلة غير موجودة');
+        if (JSON.stringify(ids) !== JSON.stringify([...s.question_set_ids].sort((x, y) => x - y)) && db.attempts.some(a => !a.is_test)) fail('لا يمكن تغيير مجموعات الأسئلة بعد بدء المشاركات. ابدأ رحلة جديدة أولاً');
+        s.question_set_ids = ids;
+      }
+      if ('trip_name' in p) s.trip_name = String(p.trip_name ?? '').trim().slice(0, 80) || null;
+      for (const k of ['campaign_name', 'primary_color', 'self_register', 'show_score', 'leaderboard_size', 'base_points', 'speed_bonus', 'default_seconds', 'test_mode'])
         if (k in p) s[k] = k === 'campaign_name' ? String(p[k]).trim() : p[k];
       if ('questions_per_attempt' in p) s.questions_per_attempt = p.questions_per_attempt ? +p.questions_per_attempt : null;
       if ('logo_data' in p) { s.logo_data = p.logo_data || null; s.logo_version++; }
@@ -716,10 +727,11 @@ function createLocalBackend() {
       const s = S();
       if (p_status === 'open') {
         if (db.attempts.some(a => a.is_test) || db.participants.some(p => p.is_test)) fail('توجد بيانات تجريبية. احذفها أولاً من الإعدادات قبل فتح المسابقة الحقيقية');
-        Object.assign(s, { status: 'open', test_mode: false, results_published: false, closed_at: null });
+        if (!db.questions.some(q => q.active && s.question_set_ids.includes(q.set_id) && q.correct_option_id && q.options.length >= 2)) fail('لا توجد أسئلة جاهزة في مجموعات الأسئلة المختارة للرحلة. اختر مجموعة فيها أسئلة مفعّلة');
+        Object.assign(s, { status: 'open', test_mode: false, results_published: false, closed_at: null, review_enabled: false });
         if (!p_keep_schedule) { if (s.starts_at > Date.now()) s.starts_at = null; if (s.ends_at && s.ends_at <= Date.now()) s.ends_at = null; }
       } else if (p_status === 'closed') { Object.assign(s, { status: 'closed', closed_at: Date.now() }); sweep(); }
-      else if (p_status === 'draft') Object.assign(s, { status: 'draft', results_published: false, closed_at: null });
+      else if (p_status === 'draft') Object.assign(s, { status: 'draft', results_published: false, closed_at: null, review_enabled: false });
       else fail('حالة غير معروفة');
       return H.admin_get_settings();
     },
@@ -741,7 +753,7 @@ function createLocalBackend() {
     },
     admin_save_question({ p }) { const Q = saveQuestion(p); return { ok: true, id: Q.id, has_attempts: hasReal(Q.id) }; },
     admin_list_questions() {
-      return db.questions.map(Q => ({ id: Q.id, text: Q.text, category: Q.category, explanation: Q.explanation, points: Q.points, seconds: Q.seconds, active: Q.active,
+      return db.questions.map(Q => ({ id: Q.id, set_id: Q.set_id, text: Q.text, category: Q.category, explanation: Q.explanation, points: Q.points, seconds: Q.seconds, active: Q.active,
         correct_option_id: Q.correct_option_id, has_attempts: hasReal(Q.id), options: Q.options.map(o => ({ id: o.id, text: o.text })) }));
     },
     admin_set_question_active({ p_id, p_active }) { const Q = db.questions.find(x => x.id === p_id); if (Q) Q.active = p_active; return { ok: true }; },
@@ -749,12 +761,14 @@ function createLocalBackend() {
       if (hasReal(p_id)) fail('لا يمكن حذف سؤال له إجابات مسجلة. عطّله بدلاً من حذفه');
       db.questions = db.questions.filter(q => q.id !== p_id); db.attempts.forEach(a => { a.qs = a.qs.filter(q => q.question_id !== p_id); }); return { ok: true };
     },
-    admin_import_questions({ p_rows }) {
+    admin_import_questions({ p_rows, p_set_id }) {
       let inserted = 0, skipped = 0; const errors = [];
+      const setId = p_set_id ?? S().question_set_ids[0] ?? db.sets[0]?.id;
+      if (!db.sets.some(z => z.id === setId)) fail('مجموعة الأسئلة غير موجودة');
       p_rows.forEach((r, i) => {
         try {
-          if (db.questions.some(q => q.text.trim() === String(r.text ?? '').trim())) { skipped++; return; }
-          const { id, ...rest } = r; saveQuestion({ ...rest, options: (r.options || []).map(t => ({ text: t })) }); inserted++;
+          if (db.questions.some(q => q.set_id === setId && q.text.trim() === String(r.text ?? '').trim())) { skipped++; return; }
+          const { id, ...rest } = r; saveQuestion({ ...rest, set_id: setId, options: (r.options || []).map(t => ({ text: t })) }); inserted++;
         } catch (e) { errors.push({ row: r._row ?? i + 1, message: e.message }); }
       });
       return { ok: true, inserted, skipped, errors };
@@ -769,6 +783,13 @@ function createLocalBackend() {
       if (db.buses.some(b => b.name.toLowerCase() === name.toLowerCase() && b.id !== p_id)) fail('هذا الباص موجود مسبقاً');
       if (p_id == null) { db.buses.push({ id: db.nextBus, name }); return { ok: true, id: db.nextBus++ }; }
       const b = db.buses.find(x => x.id === p_id); if (b) b.name = name; return { ok: true, id: p_id };
+    },
+    admin_add_bus_range({ p_from, p_to }) {
+      if (!Number.isInteger(p_from) || !Number.isInteger(p_to) || p_from < 1 || p_to < p_from) fail('نطاق غير صالح: اكتب رقم البداية ثم رقم النهاية (النهاية لا تقل عن البداية)');
+      if (p_to - p_from + 1 > 100) fail('النطاق كبير: الحد الأقصى 100 باص في المرة الواحدة');
+      let added = 0;
+      for (let i = p_from; i <= p_to; i++) if (!db.buses.some(b => b.name.toLowerCase() === String(i))) { db.buses.push({ id: db.nextBus++, name: String(i) }); added++; }
+      return { ok: true, added, existing: p_to - p_from + 1 - added };
     },
     admin_delete_bus({ p_id }) { db.buses = db.buses.filter(b => b.id !== p_id); db.participants.forEach(p => { if (p.bus_id === p_id) p.bus_id = null; }); return { ok: true }; },
     admin_list_participants() {
@@ -811,11 +832,90 @@ function createLocalBackend() {
       db.attempts = db.attempts.filter(x => !x.is_test && !gone.has(x.participant_id)); db.participants = db.participants.filter(x => !x.is_test);
       return { ok: true, attempts: a, participants: p };
     },
-    admin_reset_trip() {
+    /* ---------- مجموعات الأسئلة ---------- */
+    admin_list_sets() {
+      return db.sets.map(z => ({ id: z.id, name: z.name, used: S().question_set_ids.includes(z.id),
+        total: db.questions.filter(q => q.set_id === z.id).length, active: db.questions.filter(q => q.set_id === z.id && q.active).length }));
+    },
+    admin_save_set({ p_id, p_name }) {
+      const name = cleanName(p_name); if (!name || name.length > 60) fail('اسم المجموعة مطلوب (حتى 60 حرفاً)');
+      if (db.sets.some(z => z.name.toLowerCase() === name.toLowerCase() && z.id !== p_id)) fail('توجد مجموعة بهذا الاسم مسبقاً');
+      if (p_id == null) { db.sets.push({ id: db.nextSet, name }); return { ok: true, id: db.nextSet++ }; }
+      const z = db.sets.find(x => x.id === p_id); if (!z) fail('المجموعة غير موجودة'); z.name = name; return { ok: true, id: p_id };
+    },
+    admin_delete_set({ p_id, p_with_questions }) {
+      if (!db.sets.some(z => z.id === p_id)) fail('المجموعة غير موجودة');
+      if (db.sets.length <= 1) fail('لا يمكن حذف آخر مجموعة أسئلة');
+      if (S().question_set_ids.includes(p_id) && state() === 'open') fail('هذه المجموعة مستخدمة في المسابقة المفتوحة الآن');
+      const qs = db.questions.filter(q => q.set_id === p_id);
+      if (qs.length) {
+        if (!p_with_questions) fail(`المجموعة فيها ${qs.length} سؤالاً. انقل أسئلتها إلى مجموعة أخرى أو احذفها معها`);
+        if (qs.some(q => hasReal(q.id))) fail('لا يمكن حذف مجموعة لأسئلتها إجابات مسجلة. ابدأ رحلة جديدة أولاً أو انقل الأسئلة');
+        const gone = new Set(qs.map(q => q.id)); db.questions = db.questions.filter(q => !gone.has(q.id)); db.attempts.forEach(a => { a.qs = a.qs.filter(q => !gone.has(q.question_id)); });
+      }
+      db.sets = db.sets.filter(z => z.id !== p_id);
+      let ids = S().question_set_ids.filter(i => i !== p_id); if (!ids.length) ids = [db.sets[0].id]; S().question_set_ids = ids;
+      return { ok: true, deleted_questions: qs.length };
+    },
+    admin_move_questions({ p_ids, p_set_id, p_copy }) {
+      if (!db.sets.some(z => z.id === p_set_id)) fail('مجموعة الأسئلة غير موجودة');
+      if (!p_ids?.length) fail('حدد سؤالاً واحداً على الأقل');
+      let done = 0, skipped = 0;
+      db.questions.filter(q => p_ids.includes(q.id)).forEach(q => {
+        if (p_copy) {
+          if (db.questions.some(x => x.set_id === p_set_id && x.text.trim() === q.text.trim())) { skipped++; return; }
+          const options = q.options.map(o => ({ id: uid(), text: o.text }));
+          db.questions.push({ ...q, id: uid(), set_id: p_set_id, created_at: Date.now(), options, correct_option_id: options[q.options.findIndex(o => o.id === q.correct_option_id)].id }); done++;
+        } else if (q.set_id !== p_set_id) { q.set_id = p_set_id; done++; }
+      });
+      return { ok: true, done, skipped };
+    },
+
+    /* ---------- رابط مراجعة الأسئلة للإداريين ---------- */
+    admin_set_review({ p_enabled, p_regenerate }) {
+      const s = S();
+      if (p_enabled && !['closed', 'published'].includes(state())) fail('رابط المراجعة يُفعَّل بعد انتهاء المسابقة فقط');
+      s.review_enabled = !!p_enabled;
+      if (p_regenerate || !s.review_token) s.review_token = uid().replace(/-/g, '').slice(0, 32);
+      return H.admin_get_settings();
+    },
+    get_review_sheet({ p_token }) {
+      const s = S();
+      if (!s.review_token || !p_token || String(p_token).trim().length < 16 || s.review_token !== String(p_token).trim()) return err('invalid_link', 'رابط المراجعة غير صحيح أو أُبطل. اطلب الرابط الحالي من إدارة الحملة');
+      if (!s.review_enabled) return err('disabled', 'أُوقف رابط المراجعة. تواصل مع إدارة الحملة');
+      if (!['closed', 'published'].includes(state())) return err('not_ready', 'تُتاح المراجعة بعد انتهاء المسابقة');
+      const qs = db.questions.filter(q => q.active && s.question_set_ids.includes(q.set_id) && q.correct_option_id && q.options.length >= 2);
+      return { ok: true, campaign_name: s.campaign_name, trip_name: s.trip_name, set_names: db.sets.filter(z => s.question_set_ids.includes(z.id)).map(z => z.name),
+        questions: qs.map((q, i) => ({ n: i + 1, text: q.text, category: q.category, explanation: q.explanation, options: q.options.map(o => ({ text: o.text, correct: o.id === q.correct_option_id })) })) };
+    },
+
+    /* ---------- الرحلات ---------- */
+    admin_list_trips() { return [...db.trips].reverse(); },
+    admin_reset_trip({ p_trip_name, p_set_ids }) {
+      const s = S();
       if (state() === 'open') fail('المسابقة مفتوحة الآن. أنهِها أولاً ثم أعد الضبط لرحلة جديدة');
-      const r = { ok: true, attempts: db.attempts.length, participants: db.participants.length, buses: db.buses.length };
+      let ids = null;
+      if (p_set_ids != null) {
+        ids = [...new Set(p_set_ids.map(Number))].sort((x, y) => x - y);
+        if (!ids.length) fail('اختر مجموعة أسئلة واحدة على الأقل');
+        if (ids.some(i => !db.sets.some(z => z.id === i))) fail('مجموعة أسئلة غير موجودة');
+      }
+      sweep();
+      const real = db.participants.filter(p => !p.is_test).length, realAtt = db.attempts.filter(a => !a.is_test);
+      let archived = false;
+      if (real || realAtt.length) {
+        const fin = realAtt.filter(a => a.finished_at);
+        db.trips.push({ id: db.trips.length + 1, trip_name: s.trip_name, set_names: db.sets.filter(z => s.question_set_ids.includes(z.id)).map(z => z.name),
+          closed_at: iso(s.closed_at ?? s.ends_at), archived_at: iso(Date.now()), registered: real, finished: fin.length,
+          avg_points: fin.length ? Math.round(10 * fin.reduce((t, a) => t + a.total_points, 0) / fin.length) / 10 : null,
+          winners: ranking().filter(r => !r.is_test).slice(0, 3).map(r => ({ rank: r.rnk, name: r.name, gender: r.gender, bus: r.bus_name, points: r.points, correct: r.correct_count, ms: r.total_ms })) });
+        archived = true;
+      }
+      const r = { ok: true, attempts: db.attempts.length, participants: db.participants.length, buses: db.buses.length, archived };
       db.attempts = []; db.participants = []; db.buses = [];
-      Object.assign(S(), { status: 'draft', results_published: false, test_mode: false, starts_at: null, ends_at: null, closed_at: null });
+      Object.assign(s, { status: 'draft', results_published: false, test_mode: false, starts_at: null, ends_at: null, closed_at: null,
+        trip_name: String(p_trip_name ?? '').trim().slice(0, 80) || null, review_enabled: false, review_token: uid().replace(/-/g, '').slice(0, 32) });
+      if (ids) s.question_set_ids = ids;
       return r;
     },
     admin_reset_test_attempt({ p_participant_id }) { const n = db.attempts.length; db.attempts = db.attempts.filter(a => !(a.participant_id === p_participant_id && a.is_test)); return { ok: true, deleted: n - db.attempts.length }; },
@@ -874,7 +974,7 @@ function stateBanner() {
   }
   if (st === 'open') return alertEl('ok', 'المسابقة مفتوحة الآن. أدخل رقم جوالك للمشاركة.');
   if (st === 'closed') return alertEl('warn', 'انتهت المسابقة. سيُعلن عن النتائج قريباً بإذن الله.');
-  return alertEl('info', 'نُشرت النتائج! أدخل رقم جوالك لتعرف ترتيبك وتراجع إجاباتك.');
+  return alertEl('info', 'نُشرت النتائج! أدخل رقم جوالك لتعرف ترتيبك وأسماء الفائزين.');
 }
 async function refreshHome() { try { await loadConfig(); } catch { /* */ } showLogin(); }
 
@@ -998,11 +1098,6 @@ function runQuestion(q, autoToken = null) {
     if (token == null) toast('انتهى وقت السؤال', 'err');
     else if (r.late) toast('وصلت إجابتك بعد انتهاء الوقت ولم تُحتسب', 'err');
     else if (!r.duplicate) toast('✓ تم تسجيل إجابتك', 'ok');
-    if (r.feedback) {                       // الصح/الخطأ يظهر فقط إذا فعّله المشرف
-      btn?.classList.add(r.feedback.correct ? 'ok' : 'bad');
-      $$('.opt', opts).forEach(b => { if (b.dataset.t === r.feedback.correct_token) b.classList.add('ok'); });
-      await sleep(1700);
-    }
     if (r.status === 'finished') return showDone(r.summary);
     runQuestion(r.question);
   }
@@ -1074,13 +1169,7 @@ async function showResults() {
   [['', 'الكل'], ['M', 'رجال'], ['F', 'نساء']].forEach(([g, l], i) => seg.append(h('label', null, h('input', { type: 'radio', name: 'lbg', checked: i === 0, onchange: () => load(g || null) }), h('span', null, l))));
   drawLb(lb);
 
-  const reviewBox = h('div', { class: 'hide' }, me.review.map(r => h('div', { class: 'rev ' + (r.is_correct ? 'ok' : 'bad') },
-    h('div', { class: 'bold' }, `${r.n}. ${r.text}`),
-    h('div', { class: 'a' }, 'إجابتك: ', h('b', null, r.chosen_text || (r.status === 'timeout' ? 'لم تُجب (انتهى الوقت)' : '—')), r.is_correct ? ' ✅' : ' ❌'),
-    r.is_correct ? null : h('div', { class: 'a' }, 'الصحيحة: ', h('b', { style: { color: 'var(--ok)' } }, r.correct_text)),
-    r.explanation ? h('div', { class: 'e' }, r.explanation) : null, h('div', { class: 'small muted' }, `+${r.points} نقطة`))));
   const lbBox = h('div', null, h('h3', null, 'المتصدرون'), seg, list);
-  const tabBtn = (txt, on) => h('button', { class: 'btn sm ' + (on ? '' : 'ghost'), onclick: e => { const rev = txt.includes('مراجعة'); reviewBox.classList.toggle('hide', !rev); lbBox.classList.toggle('hide', rev); $$('.tabsw button').forEach(b => b.classList.add('ghost')); e.currentTarget.classList.remove('ghost'); } }, txt);
 
   screen(
     h('div', { class: 'card gold center' }, h('div', { class: 'muted' }, me.name), h('div', { class: 'small muted' }, busLabel(me.bus_name)),
@@ -1089,7 +1178,7 @@ async function showResults() {
       h('div', { class: 'small muted mb' }, `من ${me.ranked_total} مشارك`),
       h('div', { class: 'bigstat' }, h('div', null, h('b', { class: 'num' }, fmtN(me.points)), h('span', null, 'نقطة')),
         h('div', null, h('b', { class: 'num' }, `${me.correct_count}/${me.total_questions}`), h('span', null, 'صحيحة')), h('div', null, h('b', { class: 'num' }, fmtDur(me.total_ms)), h('span', null, 'زمن الإجابة')))),
-    h('div', { class: 'card' }, h('div', { class: 'row tabsw mb' }, tabBtn('المتصدرون', true), tabBtn('مراجعة إجاباتي', false)), lbBox, reviewBox),
+    h('div', { class: 'card' }, lbBox),
     h('button', { class: 'btn ghost block', onclick: () => showLogin() }, 'الصفحة الرئيسية'));
 }
 
@@ -1167,7 +1256,8 @@ const body = (...c) => mount($('main'), ...c);
 /* ---------------------------- الرئيسية ---------------------------- */
 async function viewHome() {
   const draw = async (first) => {
-    const [d, s] = await Promise.all([rpc('admin_dashboard'), rpc('admin_get_settings')]);
+    const [d, s, sets] = await Promise.all([rpc('admin_dashboard'), rpc('admin_get_settings'), rpc('admin_list_sets')]);
+    const used = sets.filter(z => s.question_set_ids.includes(z.id)), ready = used.reduce((n, z) => n + z.active, 0);
     const st = d.state, pctBar = p => h('div', { class: 'pbar ' + (p < 40 ? 'low' : p < 75 ? 'mid' : '') }, h('i', { style: { width: p + '%' } }));
     const act = (label, cls, fn, confirm) => btnAct(label, cls, wrapFail(async () => {
       if (confirm && !(await confirmDlg(confirm))) return; await fn(); adminBoot();
@@ -1175,7 +1265,7 @@ async function viewHome() {
     const ctl = [];
     if (st === 'draft' || st === 'scheduled') ctl.push(act('فتح المسابقة الآن', 'gold', () => rpc('admin_set_status', { p_status: 'open', p_keep_schedule: false }), { title: 'فتح المسابقة؟', text: 'سيتمكن المشتركون من البدء فوراً. (أي موعد بداية مستقبلي سيُلغى).', ok: 'فتح' }));
     if (st === 'open') ctl.push(act('إنهاء المسابقة الآن', 'danger', () => rpc('admin_set_status', { p_status: 'closed' }), { title: 'إنهاء المسابقة؟', text: 'ستُنهى كل المحاولات الجارية فوراً ويُحسب ما أُجيب منها، ولن يُسمح بمشاركات جديدة.', ok: 'إنهاء', danger: true }));
-    if (st === 'closed') ctl.push(act('نشر النتائج', 'gold', () => rpc('admin_publish_results', { p_publish: true }), { title: 'نشر النتائج؟', text: 'سيرى كل مشترك ترتيبه وقائمة المتصدرين ويراجع إجاباته (مع الإجابات الصحيحة).' + (d.test_attempts ? ` ⚠️ يوجد ${d.test_attempts} محاولة تجريبية!` : ''), ok: 'نشر' }),
+    if (st === 'closed') ctl.push(act('نشر النتائج', 'gold', () => rpc('admin_publish_results', { p_publish: true }), { title: 'نشر النتائج؟', text: 'سيرى كل مشترك ترتيبه وقائمة المتصدرين. الأسئلة والإجابات لا تُعرض للمشاركين (تُراجع عبر رابط الإداريين).' + (d.test_attempts ? ` ⚠️ يوجد ${d.test_attempts} محاولة تجريبية!` : ''), ok: 'نشر' }),
       act('إعادة فتح المسابقة', 'ghost', () => rpc('admin_set_status', { p_status: 'open', p_keep_schedule: false }), { title: 'إعادة الفتح؟', text: 'ستُفتح المسابقة من جديد. المحاولات المنتهية تبقى كما هي.', ok: 'فتح' }));
     if (st === 'published') ctl.push(act('إخفاء النتائج', 'ghost', () => rpc('admin_publish_results', { p_publish: false }), { title: 'إخفاء النتائج؟', text: 'سيعود المشتركون لرؤية «تمت مشاركتك» فقط.', ok: 'إخفاء' }),
       h('a', { class: 'btn gold', href: '#/admin/results' }, 'إعلان الفائزين'));
@@ -1185,7 +1275,9 @@ async function viewHome() {
       d.test_attempts + d.test_participants > 0 ? h('div', { class: 'alert warn' }, `🧪 يوجد بيانات تجريبية (${d.test_attempts} محاولة، ${d.test_participants} مسجَّل تجريبي). احذفها من الإعدادات قبل الإطلاق.`) : null,
       h('div', { class: 'card' }, h('div', { class: 'row sp' }, h('div', null, h('div', { class: 'muted small' }, 'حالة المسابقة'), stateChip(st)),
         h('div', { class: 'row' }, ctl)),
-        s.starts_at || s.ends_at ? h('div', { class: 'small muted mt' }, s.starts_at ? `البداية: ${fmtDate(s.starts_at)}` : '', s.starts_at && s.ends_at ? ' · ' : '', s.ends_at ? `النهاية: ${fmtDate(s.ends_at)}` : '') : null),
+        s.starts_at || s.ends_at ? h('div', { class: 'small muted mt' }, s.starts_at ? `البداية: ${fmtDate(s.starts_at)}` : '', s.starts_at && s.ends_at ? ' · ' : '', s.ends_at ? `النهاية: ${fmtDate(s.ends_at)}` : '') : null,
+        h('div', { class: 'small mt' }, '🧳 الرحلة: ', h('b', null, s.trip_name || 'بدون اسم'), ' · الأسئلة: ', h('b', null, used.map(z => z.name).join('، ') || '—'), ` (${ready} سؤال مفعّل) `, h('a', { href: '#/admin/settings' }, 'تغيير'),
+          ready ? null : h('div', { class: 'alert warn mt' }, 'لا توجد أسئلة مفعّلة في مجموعات هذه الرحلة، فلن يمكن فتح المسابقة.'))),
       h('div', { class: 'stats' }, [['registered', 'المسجلون'], ['participated', 'شاركوا'], ['not_participated', 'لم يشاركوا'], ['in_progress', 'يشاركون الآن'], ['avg_points', 'متوسط النقاط']]
         .map(([k, l]) => h('div', { class: 'stat' }, h('b', { class: 'num' }, k === 'avg_points' ? d.avg_points : fmtN(d[k])), h('span', null, l)))),
       h('div', { class: 'card' }, h('h3', null, 'نسبة المشاركة لكل باص'), h('div', { class: 'tblw' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['الباص', 'المسجلون', 'شاركوا', 'النسبة', ''].map(x => h('th', null, x)))),
@@ -1194,11 +1286,34 @@ async function viewHome() {
       h('div', { class: 'card' }, h('h3', null, 'الترتيب المباشر (أول 10)'), d.top.length ? h('div', { class: 'tblw' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['#', 'الاسم', 'الباص', 'النقاط', 'الصحيحة', 'الحالة'].map(x => h('th', null, x)))),
         h('tbody', null, d.top.map(r => h('tr', null, h('td', { class: 'num bold' }, r.rank), h('td', null, r.name), h('td', null, busLabel(r.bus)), h('td', { class: 'num bold' }, fmtN(r.points)), h('td', { class: 'num' }, r.correct),
           h('td', null, h('span', { class: 'chip ' + (r.status === 'finished' ? 'ok' : 'gold') }, r.status === 'finished' ? 'أنهى' : 'جارٍ'))))))) : h('p', { class: 'muted' }, 'لم يبدأ أحد بعد.')),
+      ['closed', 'published'].includes(st) ? reviewCard(s, st) : null,
       linkCard(),
     );
     if (first) adminTimers.push(setInterval(() => { if (location.hash === '#/admin' || location.hash === '#/admin/home') draw(false).catch(() => {}); }, 10000));
   };
   await draw(true);
+}
+
+const reviewUrl = tok => contestUrl() + '#/review/' + tok;
+// بطاقة رابط مراجعة الأسئلة: للإداريين فقط، يُفعَّل بعد انتهاء المسابقة ويمكن إيقافه أو تجديده
+function reviewCard(s, st) {
+  const ready = ['closed', 'published'].includes(st), on = ready && s.review_enabled, url = reviewUrl(s.review_token);
+  const call = (en, regen) => wrapFail(async () => { await rpc('admin_set_review', { p_enabled: en, p_regenerate: regen }); adminBoot(); });
+  const wa = 'https://wa.me/?text=' + encodeURIComponent(`مراجعة أسئلة المسابقة${s.trip_name ? ' — ' + s.trip_name : ''} (للإداريين فقط):\n${url}\n\n⚠️ لا تُرسل هذا الرابط للمعتمرين أو الحجاج. اقرأ عليهم الأسئلة والإجابات بنفسك.`);
+  return h('div', { class: 'card noprint' }, h('div', { class: 'row sp' }, h('h3', { style: { margin: 0 } }, '🔗 رابط مراجعة الأسئلة (للإداريين فقط)'),
+      h('span', { class: 'chip ' + (on ? 'ok' : 'gray') }, on ? 'مفعّل' : 'موقوف')),
+    h('p', { class: 'hint' }, 'يعرض أسئلة هذه الرحلة مع الإجابات الصحيحة والشرح، ليقرأها مسؤول كل حافلة على المشاركين بعد إعلان الفائزين. لا يُرسل للمشاركين، ويمكنك إيقافه متى انتهت فترة المراجعة. المشاركون لا يرون الأسئلة ولا إجاباتهم أبداً.'),
+    !ready ? alertEl('info', 'يمكن تفعيل الرابط بعد انتهاء المسابقة.')
+      : !on ? btnAct('تفعيل رابط المراجعة', 'gold', call(true, false))
+      : [h('div', { class: 'linkbox num' }, url), h('div', { class: 'row mt' },
+          h('button', { class: 'btn sm', onclick: () => copyText(url) }, 'نسخ الرابط'),
+          h('a', { class: 'btn sm gold', href: wa, target: '_blank', rel: 'noopener' }, 'إرسال لقروب الإداريين'),
+          h('a', { class: 'btn sm ghost', href: url, target: '_blank', rel: 'noopener' }, 'معاينة'),
+          btnAct('إيقاف الرابط', 'sm ghost', call(false, false)),
+          btnAct('تجديد الرابط', 'sm ghost', wrapFail(async () => {
+            if (!(await confirmDlg({ title: 'تجديد الرابط؟', text: 'سيتوقف الرابط القديم عن العمل فوراً، وعليك إرسال الرابط الجديد للإداريين.', ok: 'تجديد' }))) return;
+            await rpc('admin_set_review', { p_enabled: true, p_regenerate: true }); adminBoot();
+          })))]);
 }
 
 // بطاقة رابط المسابقة + QR + نسخ
@@ -1229,7 +1344,8 @@ async function compressLogo(file) {
 }
 
 async function viewSettings() {
-  const s = await rpc('admin_get_settings');
+  const [s, sets, dash, trips] = await Promise.all([rpc('admin_get_settings'), rpc('admin_list_sets'), rpc('admin_dashboard'), rpc('admin_list_trips')]);
+  const lockedSets = dash.participated - dash.test_attempts > 0;       // بدأت مشاركات حقيقية: لا تغيير في مجموعات الأسئلة
   let logo = s.logo_data;                                   // undefined = بدون تغيير لاحقاً
   let logoChanged = false;
   const val = (id, v, props = {}) => h('input', { class: 'input', id, value: v ?? '', ...props });
@@ -1245,11 +1361,15 @@ async function viewSettings() {
     const p = {
       campaign_name: g('campaign_name').value, primary_color: color.value,
       starts_at: fromLocalInput(g('starts_at').value), ends_at: fromLocalInput(g('ends_at').value),
-      self_register: g('self_register').checked, show_score: g('show_score').checked, show_correct: g('show_correct').checked,
+      self_register: g('self_register').checked, show_score: g('show_score').checked, trip_name: g('trip_name').value,
       leaderboard_size: +g('leaderboard_size').value || 10, base_points: +g('base_points').value || 0, speed_bonus: +g('speed_bonus').value || 0,
       default_seconds: +g('default_seconds').value || 20, questions_per_attempt: g('questions_per_attempt').value ? +g('questions_per_attempt').value : null,
       test_mode: g('test_mode').checked,
     };
+    if (!lockedSets) {
+      p.question_set_ids = $$('input[data-set]').filter(x => x.checked).map(x => +x.dataset.set);
+      if (!p.question_set_ids.length) throw new Error('اختر مجموعة أسئلة واحدة على الأقل للرحلة');
+    }
     if (logoChanged) p.logo_data = logo || '';
     await rpc('admin_save_settings', { p });
     store.del('kq_logo'); await loadConfig(); toast('تم حفظ الإعدادات', 'ok'); adminBoot();
@@ -1261,7 +1381,19 @@ async function viewSettings() {
     await save.onclick?.(); await rpc('admin_set_status', { p_status: 'open', p_keep_schedule: true }); toast('تم تفعيل الجدولة', 'ok'); adminBoot();
   }));
 
+  const setBoxes = sets.map(z => h('label', { class: 'switch' }, h('input', { type: 'checkbox', 'data-set': z.id, checked: s.question_set_ids.includes(z.id), disabled: lockedSets }),
+    h('span', null, z.name, h('div', { class: 'hint' }, `${z.active} سؤال مفعّل من ${z.total}`))));
+  const tripsTbl = trips.length ? h('div', { class: 'card' }, h('h3', null, '🗂️ سجل الرحلات السابقة'),
+    tbl(['الرحلة', 'الأسئلة', 'انتهت', 'المسجلون', 'أنهوا', 'متوسط النقاط', 'الفائزون'], trips.map(t => h('tr', null,
+      h('td', { class: 'bold' }, t.trip_name || 'بدون اسم'), h('td', { class: 'small' }, (t.set_names || []).join('، ') || '—'), h('td', { class: 'small' }, t.closed_at ? fmtDate(t.closed_at) : '—'),
+      h('td', { class: 'num' }, t.registered), h('td', { class: 'num' }, t.finished), h('td', { class: 'num' }, t.avg_points ?? '—'),
+      h('td', { class: 'small' }, (t.winners || []).map(w => `${medal(w.rank)} ${w.name}`).join('  ')))))) : null;
   body(
+    h('div', { class: 'card' }, h('h3', null, '🧳 الرحلة الحالية'),
+      h('div', { class: 'field' }, h('label', null, 'اسم الرحلة'), val('trip_name', s.trip_name, { maxlength: 80, placeholder: 'مثال: رحلة رجب — الأسبوع الأول' })),
+      h('label', { class: 'bold small' }, 'مجموعات الأسئلة المستخدمة في هذه الرحلة'), setBoxes,
+      lockedSets ? alertEl('info', 'بدأت مشاركات حقيقية، فلا يمكن تغيير مجموعات الأسئلة الآن. لرحلة أخرى استخدم «بدء رحلة جديدة» أدناه.')
+        : h('p', { class: 'hint' }, 'اختر مجموعة أو أكثر. مثال: «المجموعة أ» للرحلتين الأولى والثالثة و«المجموعة ب» للثانية والرابعة. تُدار المجموعات وأسئلتها من تبويب «الأسئلة».')),
     h('div', { class: 'card' }, h('h3', null, 'الهوية'),
       h('div', { class: 'field' }, h('label', null, 'اسم الحملة'), val('campaign_name', s.campaign_name, { maxlength: 60 })),
       h('div', { class: 'row', style: { alignItems: 'flex-end' } }, h('div', null, h('label', { class: 'bold small' }, 'الشعار'), h('div', null, preview)),
@@ -1273,8 +1405,7 @@ async function viewSettings() {
       h('p', { class: 'hint' }, 'المواعيد بتوقيت السعودية. للفتح اليدوي استخدم أزرار «فتح/إنهاء» في الصفحة الرئيسية.'), schedBtn),
     h('div', { class: 'card' }, h('h3', null, 'خيارات المشارك'),
       sw('self_register', 'السماح بالتسجيل الذاتي', s.self_register, 'إذا أُغلق يظهر لغير المسجلين: «رقمك غير مسجل، تواصل مع مشرف الحملة»'),
-      sw('show_score', 'إظهار النقاط للمشترك بعد إنهائه', s.show_score, 'الترتيب لا يظهر إلا بعد نشر النتائج'),
-      sw('show_correct', 'إظهار صح/خطأ أثناء المسابقة', s.show_correct, 'غير مستحسن في الباصات: قد يمرّر المشاركون الإجابات لبعضهم'),
+      sw('show_score', 'إظهار النقاط للمشترك بعد إنهائه', s.show_score, 'الترتيب لا يظهر إلا بعد نشر النتائج. الأسئلة والإجابات لا تُعرض للمشارك أبداً.'),
       h('div', { class: 'field mt' }, h('label', null, 'عدد المتصدرين المعروضين'), val('leaderboard_size', s.leaderboard_size, { type: 'number', min: 3, max: 100 }))),
     h('div', { class: 'card' }, h('h3', null, 'النقاط والوقت'), h('div', { class: 'row' },
       [['base_points', 'نقاط الإجابة الصحيحة', s.base_points], ['speed_bonus', 'أقصى مكافأة سرعة', s.speed_bonus], ['default_seconds', 'وقت السؤال (ثانية)', s.default_seconds]]
@@ -1292,20 +1423,45 @@ async function viewSettings() {
         if (!(await confirmDlg({ title: 'إعادة التصحيح؟', text: 'تُعاد معاينة كل الإجابات المسجلة على مفاتيح الإجابة الحالية وتُحدَّث النقاط. استخدمها فقط بعد تصحيح إجابة خاطئة في سؤال.', ok: 'تصحيح' }))) return;
         const r = await rpc('admin_regrade'); toast(`أُعيد تصحيح ${r.regraded} إجابة`, 'ok');
       })))),
-    h('div', { class: 'card', style: { borderColor: 'var(--bad)' } }, h('h3', null, '🔄 رحلة جديدة (إعادة الضبط)'),
-      h('p', { class: 'hint' }, 'تحذف كل المشتركين والباصات والنتائج لتبدأ رحلة جديدة. تبقى الأسئلة وإعدادات الحملة (الاسم والشعار واللون والنقاط والوقت). يُنزَّل ملف Excel احتياطي بالنتائج تلقائياً قبل الحذف، وتعود المسابقة إلى «مسودة».'),
+    tripsTbl,
+    h('div', { class: 'card', style: { borderColor: 'var(--bad)' } }, h('h3', null, '🔄 بدء رحلة جديدة'),
+      h('p', { class: 'hint' }, 'تحذف كل المشتركين والباصات والنتائج لتبدأ رحلة جديدة، وتختار اسمها ومجموعات أسئلتها. تبقى كل الأسئلة ومجموعاتها وإعدادات الحملة (الاسم والشعار واللون والنقاط والوقت). يُحفظ ملخص الرحلة المنتهية في السجل ويُنزَّل ملف Excel احتياطي بالنتائج قبل الحذف، ويتوقف رابط المراجعة السابق، وتعود المسابقة إلى «مسودة».'),
       h('div', { class: 'row mt' }, btnAct('بدء رحلة جديدة', 'danger', wrapFail(startNewTrip)))),
     save,
   );
 }
 
 /* ---------------------------- رحلة جديدة: تفريغ المشتركين والباصات والنتائج وإبقاء الأسئلة ---------------------------- */
+// نافذة اختيار اسم الرحلة الجديدة ومجموعات أسئلتها (تقترح المجموعة التالية للتناوب)
+function newTripDialog(cur, sets) {
+  return new Promise(res => {
+    let m; const done = v => { m.close(); res(v); };
+    const usedIdx = sets.findIndex(z => cur.question_set_ids.includes(z.id));
+    const sugg = cur.question_set_ids.length === 1 && sets.length > 1 ? sets[(usedIdx + 1) % sets.length].id : null;
+    const name = h('input', { class: 'input', maxlength: 80, placeholder: 'مثال: رحلة رجب — الأسبوع الثاني' }), err = h('div');
+    const boxes = sets.map(z => h('label', { class: 'switch' }, h('input', { type: 'checkbox', 'data-nset': z.id, checked: sugg != null ? z.id === sugg : cur.question_set_ids.includes(z.id) }),
+      h('span', null, z.name, h('div', { class: 'hint' }, `${z.active} سؤال مفعّل`))));
+    m = modal([h('h3', null, '🔄 بدء رحلة جديدة'),
+      h('p', { class: 'muted small' }, `الرحلة الحالية: ${cur.trip_name || 'بدون اسم'}. ستُفرَّغ بياناتها وتبقى الأسئلة.`),
+      h('div', { class: 'field' }, h('label', null, 'اسم الرحلة الجديدة (اختياري)'), name),
+      h('label', { class: 'bold small' }, 'مجموعات الأسئلة للرحلة الجديدة'), boxes,
+      sugg != null ? h('p', { class: 'hint' }, 'اخترنا لك المجموعة التالية للتناوب بين الرحلات. غيّر الاختيار إن أردت.') : null, err,
+      h('div', { class: 'row mt' }, h('button', { class: 'btn', onclick: () => {
+        const ids = $$('input[data-nset]', m.el).filter(x => x.checked).map(x => +x.dataset.nset);
+        if (!ids.length) return mount(err, alertEl('err', 'اختر مجموعة أسئلة واحدة على الأقل'));
+        done({ name: name.value.trim(), ids });
+      } }, 'التالي'), h('button', { class: 'btn ghost', onclick: () => done(null) }, 'إلغاء'))], { dismiss: false });
+    name.focus();
+  });
+}
 async function startNewTrip() {
   const cur = await rpc('admin_get_settings');
   if (cur.state === 'open') return toast('المسابقة مفتوحة الآن. أنهِها من الصفحة الرئيسية أولاً ثم أعد المحاولة', 'err');
-  const [parts, buses, rows] = await Promise.all([rpc('admin_list_participants'), rpc('admin_list_buses'), rpc('admin_results')]);
+  const [parts, buses, rows, sets] = await Promise.all([rpc('admin_list_participants'), rpc('admin_list_buses'), rpc('admin_results'), rpc('admin_list_sets')]);
+  const plan = await newTripDialog(cur, sets); if (!plan) return;
+  const names = sets.filter(z => plan.ids.includes(z.id)).map(z => z.name).join('، ');
   if (!(await confirmDlg({ title: 'بدء رحلة جديدة؟', ok: 'متابعة', danger: true,
-    text: `سيُحذف نهائياً: ${parts.length} مشترك، ${buses.length} باص، ${rows.length} نتيجة. تبقى الأسئلة وإعدادات الحملة، وتعود المسابقة إلى «مسودة». سيُنزَّل ملف Excel احتياطي قبل الحذف.` }))) return;
+    text: `سيُحذف نهائياً: ${parts.length} مشترك، ${buses.length} باص، ${rows.length} نتيجة. تبقى الأسئلة وإعدادات الحملة. الرحلة الجديدة: «${plan.name || 'بدون اسم'}» بأسئلة: ${names}. سيُنزَّل ملف Excel احتياطي قبل الحذف.` }))) return;
   if (!(await confirmDlg({ title: 'تأكيد نهائي', text: 'هذا الإجراء لا يمكن التراجع عنه.', ok: 'احذف وابدأ رحلة جديدة', danger: true, requireText: 'رحلة جديدة' }))) return;
   if (parts.length || rows.length) {                       // نسخة احتياطية أولاً؛ إن فشلت لا نحذف شيئاً
     try {
@@ -1317,8 +1473,8 @@ async function startNewTrip() {
           rows: parts.map(p => [p.name, phoneShow(p.phone), genderLabel(p.gender), busLabel(p.bus_name), ST[p.status] || '', p.points ?? '']) }]);
     } catch (e) { return toast('تعذّر تنزيل النسخة الاحتياطية فلم يُحذف شيء. صدّر النتائج يدوياً من تبويب النتائج ثم أعد المحاولة', 'err'); }
   }
-  const r = await rpc('admin_reset_trip');
-  await loadConfig(); toast(`تم تفريغ الرحلة: حُذف ${r.participants} مشترك و${r.buses} باص و${r.attempts} محاولة — جاهز لرحلة جديدة`, 'ok'); adminBoot();
+  const r = await rpc('admin_reset_trip', { p_trip_name: plan.name, p_set_ids: plan.ids });
+  await loadConfig(); toast(`بدأت رحلة جديدة${plan.name ? ` «${plan.name}»` : ''}: حُذف ${r.participants} مشترك و${r.buses} باص و${r.attempts} محاولة` + (r.archived ? ' وحُفظ ملخص الرحلة السابقة في السجل' : ''), 'ok'); location.hash = '#/admin'; adminBoot();
 }
 
 /* =====================================================================
@@ -1403,12 +1559,40 @@ function questionsFromText(txt) {
 }
 
 async function viewQuestions() {
-  let list = await rpc('admin_list_questions'), fcat = '', fq = '';
-  const holder = h('div');
+  let [list, sets] = await Promise.all([rpc('admin_list_questions'), rpc('admin_list_sets')]);
+  let fcat = '', fq = '', cur = 'all'; const sel = new Set();
+  const holder = h('div'), setBar = h('div', { class: 'setbar' }), bulk = h('div'), cnt = h('span', { class: 'chip' });
+  const setOf = id => sets.find(z => z.id === id), inSet = id => list.filter(q => q.set_id === id);
+  const defaultSet = () => cur !== 'all' ? cur : (sets.find(z => z.used) || sets[0]).id;
+  const visible = () => list.filter(q => (cur === 'all' || q.set_id === cur) && (!fcat || q.category === fcat) && (!fq || q.text.includes(fq)));
+
+  const drawSets = () => mount(setBar,
+    h('button', { class: 'btn sm ' + (cur === 'all' ? '' : 'ghost'), onclick: () => { cur = 'all'; draw(); } }, `الكل (${list.length})`),
+    sets.map(z => h('button', { class: 'btn sm ' + (cur === z.id ? '' : 'ghost'), onclick: () => { cur = z.id; draw(); } }, (z.used ? '● ' : '') + `${z.name} (${inSet(z.id).length})`)),
+    h('button', { class: 'btn sm gold', onclick: () => editSet(null) }, '+ مجموعة'),
+    cur !== 'all' ? [h('button', { class: 'btn sm ghost', onclick: () => editSet(setOf(cur)) }, 'إعادة تسمية'), h('button', { class: 'btn sm danger', onclick: () => deleteSet(setOf(cur)) }, 'حذف المجموعة')] : null);
+
+  const drawBulk = () => {
+    const vis = visible(), allOn = vis.length > 0 && vis.every(q => sel.has(q.id));
+    const target = h('select', { class: 'input' }, sets.filter(z => z.id !== cur).map(z => h('option', { value: z.id }, z.name)));
+    const go = (copy) => wrapFail(async () => {
+      if (!target.value) return toast('أنشئ مجموعة أخرى أولاً', 'err');
+      const r = await rpc('admin_move_questions', { p_ids: [...sel], p_set_id: +target.value, p_copy: copy });
+      toast(copy ? `نُسخ ${r.done} سؤال${r.skipped ? ` (تخطي ${r.skipped} مكرر)` : ''}` : `نُقل ${r.done} سؤال`, 'ok'); sel.clear(); await reload();
+    });
+    mount(bulk, h('div', { class: sel.size ? 'bulk' : '' }, h('div', { class: 'row' },
+      h('label', { class: 'switch', style: { minHeight: '34px' } }, h('input', { type: 'checkbox', checked: allOn, onchange: e => { vis.forEach(q => e.target.checked ? sel.add(q.id) : sel.delete(q.id)); draw(); } }), h('span', null, 'تحديد الكل')),
+      sel.size ? [h('b', null, `${sel.size} محدد`), h('span', { class: 'small' }, 'إلى مجموعة:'), target, btnAct('نقل', 'sm', go(false)), btnAct('نسخ', 'sm ghost', go(true)),
+        h('button', { class: 'btn sm ghost', onclick: () => { sel.clear(); draw(); } }, 'إلغاء التحديد')] : null)));
+  };
+
   const draw = () => {
-    const f = list.filter(q => (!fcat || q.category === fcat) && (!fq || q.text.includes(fq)));
+    drawSets(); drawBulk();
+    const f = visible();
     mount(holder, f.length ? f.map(q => h('div', { class: 'qcard' + (q.active ? '' : ' off') },
-      h('div', { class: 'row sp' }, h('div', { class: 'bold grow' }, q.text), h('div', { class: 'row' }, h('span', { class: 'chip gold' }, CATS[q.category]),
+      h('div', { class: 'row sp' }, h('div', { class: 'row grow', style: { flexWrap: 'nowrap', alignItems: 'flex-start' } },
+        h('input', { type: 'checkbox', class: 'pick', checked: sel.has(q.id), 'aria-label': 'تحديد السؤال', onchange: e => { e.target.checked ? sel.add(q.id) : sel.delete(q.id); drawBulk(); } }), h('div', { class: 'bold grow' }, q.text)),
+        h('div', { class: 'row' }, cur === 'all' ? h('span', { class: 'chip gray' }, setOf(q.set_id)?.name ?? '—') : null, h('span', { class: 'chip gold' }, CATS[q.category]),
         !q.active ? h('span', { class: 'chip gray' }, 'معطّل') : null, q.points != null ? h('span', { class: 'chip' }, q.points + ' نقطة') : null, q.seconds != null ? h('span', { class: 'chip' }, q.seconds + ' ث') : null)),
       h('ol', null, q.options.map(o => h('li', { class: o.id === q.correct_option_id ? 'right' : '' }, o.text, o.id === q.correct_option_id ? ' ✓' : ''))),
       q.explanation ? h('div', { class: 'hint' }, 'الشرح: ' + q.explanation) : null,
@@ -1418,19 +1602,37 @@ async function viewQuestions() {
         btnAct(q.active ? 'تعطيل' : 'تفعيل', 'sm ghost', wrapFail(async () => { await rpc('admin_set_question_active', { p_id: q.id, p_active: !q.active }); q.active = !q.active; draw(); })),
         btnAct('حذف', 'sm danger', wrapFail(async () => {
           if (!(await confirmDlg({ title: 'حذف السؤال؟', text: q.text, ok: 'حذف', danger: true }))) return;
-          await rpc('admin_delete_question', { p_id: q.id }); list = list.filter(x => x.id !== q.id); draw(); toast('تم الحذف', 'ok');
+          await rpc('admin_delete_question', { p_id: q.id }); list = list.filter(x => x.id !== q.id); sel.delete(q.id); draw(); toast('تم الحذف', 'ok');
         }))))) : h('p', { class: 'muted center' }, 'لا توجد أسئلة مطابقة.'));
-    cnt.textContent = `${list.length} سؤال (${list.filter(q => q.active).length} مفعّل)`;
+    const act = list.filter(q => q.active).length;
+    cnt.textContent = cur === 'all' ? `${list.length} سؤال (${act} مفعّل)` : `${f.length} سؤال في «${setOf(cur)?.name}»`;
   };
-  const cnt = h('span', { class: 'chip' });
-  const reload = async () => { list = await rpc('admin_list_questions'); draw(); };
+  const reload = async () => { [list, sets] = await Promise.all([rpc('admin_list_questions'), rpc('admin_list_sets')]); if (cur !== 'all' && !setOf(cur)) cur = 'all'; [...sel].forEach(id => { if (!list.some(q => q.id === id)) sel.delete(id); }); draw(); };
+
+  function editSet(z) {
+    const inp = h('input', { class: 'input', value: z?.name ?? '', placeholder: 'مثال: المجموعة ب — أسئلة الأسبوع الثاني', maxlength: 60 }), out = h('div');
+    const m = modal([h('h3', null, z ? 'إعادة تسمية المجموعة' : 'مجموعة أسئلة جديدة'), h('p', { class: 'hint' }, 'المجموعة وعاء لأسئلة تُستخدم معاً في رحلة. مثال: مجموعة أ للرحلتين الأولى والثالثة ومجموعة ب للثانية والرابعة.'),
+      h('div', { class: 'field' }, inp), out, h('div', { class: 'row' }, btnAct('حفظ', '', async () => {
+        try { const r = await rpc('admin_save_set', { p_id: z?.id ?? null, p_name: inp.value }); m.close(); if (!z) cur = r.id; await reload(); } catch (e) { mount(out, alertEl('err', errMsg(e))); }
+      }), h('button', { class: 'btn ghost', onclick: () => m.close() }, 'إلغاء'))]); inp.focus();
+  }
+  async function deleteSet(z) {
+    const n = inSet(z.id).length;
+    if (!(await confirmDlg({ title: `حذف المجموعة «${z.name}»؟`, danger: true, ok: 'حذف', requireText: n ? 'حذف' : null,
+      text: n ? `ستُحذف معها ${n} سؤالاً نهائياً. إن أردت إبقاءها فانقلها إلى مجموعة أخرى أولاً.` : 'المجموعة فارغة.' }))) return;
+    try { const r = await rpc('admin_delete_set', { p_id: z.id, p_with_questions: n > 0 }); toast(r.deleted_questions ? `حُذفت المجموعة و${r.deleted_questions} سؤال` : 'حُذفت المجموعة', 'ok'); cur = 'all'; await reload(); }
+    catch (e) { toast(errMsg(e), 'err'); }
+  }
+
   body(h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: () => questionEditor(null) }, '+ سؤال جديد'), h('button', { class: 'btn gold', onclick: () => importQuestions() }, 'استيراد'),
     btnAct('تصدير', 'ghost', wrapFail(async () => {
-      await saveXlsx('أسئلة-المسابقة.xlsx', 'الأسئلة', ['السؤال', 'التصنيف', 'الاختيار 1', 'الاختيار 2', 'الاختيار 3', 'الاختيار 4', 'الاختيار 5', 'الاختيار 6', 'الإجابة الصحيحة', 'الشرح', 'النقاط', 'الوقت (ثانية)', 'الحالة'],
-        list.map(q => [q.text, CATS[q.category], ...[0, 1, 2, 3, 4, 5].map(i => q.options[i]?.text ?? ''), q.options.findIndex(o => o.id === q.correct_option_id) + 1, q.explanation ?? '', q.points ?? '', q.seconds ?? '', q.active ? 'مفعّل' : 'معطّل']));
+      await saveXlsx('أسئلة-المسابقة.xlsx', 'الأسئلة', ['السؤال', 'التصنيف', 'الاختيار 1', 'الاختيار 2', 'الاختيار 3', 'الاختيار 4', 'الاختيار 5', 'الاختيار 6', 'الإجابة الصحيحة', 'الشرح', 'النقاط', 'الوقت (ثانية)', 'الحالة', 'المجموعة'],
+        visible().map(q => [q.text, CATS[q.category], ...[0, 1, 2, 3, 4, 5].map(i => q.options[i]?.text ?? ''), q.options.findIndex(o => o.id === q.correct_option_id) + 1, q.explanation ?? '', q.points ?? '', q.seconds ?? '', q.active ? 'مفعّل' : 'معطّل', setOf(q.set_id)?.name ?? '']));
     })), cnt),
+    h('div', { class: 'card' }, h('div', { class: 'small bold mb' }, 'مجموعات الأسئلة (رصيد الأسئلة)'), setBar,
+      h('p', { class: 'hint' }, '● = مجموعة مستخدمة في الرحلة الحالية (تُحدَّد من الإعدادات). أسئلة المجموعات غير المحددة تبقى محفوظة لرحلات قادمة.')),
     h('div', { class: 'toolbar' }, h('input', { class: 'input', placeholder: 'بحث في الأسئلة', oninput: e => { fq = e.target.value.trim(); draw(); } }),
-      h('select', { class: 'input', onchange: e => { fcat = e.target.value; draw(); } }, h('option', { value: '' }, 'كل التصنيفات'), Object.entries(CATS).map(([k, l]) => h('option', { value: k }, l)))), holder);
+      h('select', { class: 'input', onchange: e => { fcat = e.target.value; draw(); } }, h('option', { value: '' }, 'كل التصنيفات'), Object.entries(CATS).map(([k, l]) => h('option', { value: k }, l)))), bulk, holder);
   draw();
 
   /* ---- نافذة إضافة/تعديل ---- */
@@ -1447,11 +1649,12 @@ async function viewQuestions() {
       addBtn.classList.toggle('hide', rows.length >= 6 || locked);
     };
     drawOpts();
-    const expl = h('textarea', { class: 'input', value: q?.explanation ?? '', placeholder: 'يظهر للمشترك في مراجعة الإجابات بعد نشر النتائج' });
+    const expl = h('textarea', { class: 'input', value: q?.explanation ?? '', placeholder: 'يظهر لإداريي الباصات في رابط المراجعة بعد انتهاء المسابقة (لا يظهر للمشارك)' });
     const pts = h('input', { class: 'input', type: 'number', min: 0, value: q?.points ?? '', placeholder: 'افتراضي' }), sec = h('input', { class: 'input', type: 'number', min: 5, max: 300, value: q?.seconds ?? '', placeholder: 'افتراضي' });
+    const setSel = h('select', { class: 'input' }, sets.map(z => h('option', { value: z.id, selected: z.id === (q?.set_id ?? defaultSet()) }, z.name)));
     const act = h('input', { type: 'checkbox', checked: q?.active ?? true }), out = h('div');
     const m = modal([h('h3', null, q?.id ? 'تعديل السؤال' : 'سؤال جديد'), locked ? alertEl('warn', 'بدأت إجابات حقيقية على هذا السؤال: يمكنك تعديل النصوص والإجابة الصحيحة فقط (ثم أعد التصحيح من الإعدادات).') : null,
-      h('div', { class: 'field' }, h('label', null, 'نص السؤال'), text), h('div', { class: 'field' }, h('label', null, 'التصنيف'), cat),
+      h('div', { class: 'field' }, h('label', null, 'نص السؤال'), text), h('div', { class: 'row' }, h('div', { class: 'field grow' }, h('label', null, 'التصنيف'), cat), h('div', { class: 'field grow' }, h('label', null, 'المجموعة'), setSel)),
       h('div', { class: 'field' }, h('label', null, 'الاختيارات (حدد الدائرة بجانب الإجابة الصحيحة)'), optBox, addBtn),
       h('div', { class: 'field mt' }, h('label', null, 'شرح الإجابة (اختياري)'), expl),
       h('div', { class: 'row' }, h('div', { class: 'field grow' }, h('label', null, 'نقاط خاصة (اختياري)'), pts), h('div', { class: 'field grow' }, h('label', null, 'وقت خاص بالثواني (اختياري)'), sec)),
@@ -1459,7 +1662,7 @@ async function viewQuestions() {
       h('div', { class: 'row mt' }, btnAct('حفظ', '', async () => {
         out.replaceChildren();
         try {
-          const r = await rpc('admin_save_question', { p: { id: q?.id || undefined, text: text.value, category: cat.value, options: rows.map(o => ({ id: o.id || undefined, text: o.text })), correct_index: correct,
+          const r = await rpc('admin_save_question', { p: { id: q?.id || undefined, set_id: +setSel.value, text: text.value, category: cat.value, options: rows.map(o => ({ id: o.id || undefined, text: o.text })), correct_index: correct,
             explanation: expl.value, points: pts.value === '' ? null : +pts.value, seconds: sec.value === '' ? null : +sec.value, active: act.checked } });
           m.close(); toast(r.has_attempts ? 'تم الحفظ — أعد تصحيح الإجابات من الإعدادات إذا غيّرت الإجابة الصحيحة' : 'تم حفظ السؤال', 'ok'); reload();
         } catch (e) { out.append(alertEl('err', errMsg(e))); }
@@ -1480,6 +1683,7 @@ async function viewQuestions() {
   /* ---- استيراد (ملف أو لصق) ---- */
   function importQuestions() {
     let parsed = [];
+    const tset = h('select', { class: 'input' }, sets.map(z => h('option', { value: z.id, selected: z.id === defaultSet() }, z.name)));
     const out = h('div'), txt = h('textarea', { class: 'input', style: { minHeight: '150px' }, placeholder: 'ما ميقات أهل المدينة؟\nأ) ذو الحليفة *\nب) الجحفة\nج) يلملم\nالشرح: ...\n\nالسؤال التالي…' });
     const show = () => {
       const ok = parsed.filter(q => !q.error);
@@ -1488,12 +1692,12 @@ async function viewQuestions() {
         h('div', { class: 'row mt' }, btnAct(`استيراد ${ok.length} سؤال`, '', async () => {
           if (!ok.length) return toast('لا توجد أسئلة صالحة', 'err');
           try {
-            const r = await rpc('admin_import_questions', { p_rows: ok.map(q => ({ _row: q._row, text: q.text, category: q.category, options: q.options, correct_index: q.correct_index, explanation: q.explanation, points: q.points, seconds: q.seconds })) });
+            const r = await rpc('admin_import_questions', { p_set_id: +tset.value, p_rows: ok.map(q => ({ _row: q._row, text: q.text, category: q.category, options: q.options, correct_index: q.correct_index, explanation: q.explanation, points: q.points, seconds: q.seconds })) });
             m.close(); toast(`أُضيف ${r.inserted} سؤال${r.skipped ? ` — تخطي ${r.skipped} مكرر` : ''}${r.errors.length ? ` — ${r.errors.length} خطأ` : ''}`, r.errors.length ? 'err' : 'ok'); reload();
           } catch (e) { toast(errMsg(e), 'err'); }
         })));
     };
-    const m = modal([h('h3', null, 'استيراد أسئلة'), h('div', { class: 'row mb' },
+    const m = modal([h('h3', null, 'استيراد أسئلة'), h('div', { class: 'field' }, h('label', null, 'تُضاف الأسئلة إلى المجموعة'), tset), h('div', { class: 'row mb' },
       btnAct('اختيار ملف Excel / CSV', '', wrapFail(async () => { const f = await pickFile('.xlsx,.xls,.csv,.txt'); if (!f) return; const t = await readTable(f); if (!t.length) throw new Error('الملف فارغ'); parsed = questionsFromTable(t); show(); })),
       btnAct('تحميل نموذج', 'ghost', wrapFail(() => saveXlsx('نموذج-أسئلة.xlsx', 'الأسئلة', ['السؤال', 'التصنيف', 'الاختيار 1', 'الاختيار 2', 'الاختيار 3', 'الاختيار 4', 'الإجابة الصحيحة', 'الشرح', 'النقاط', 'الوقت (ثانية)'],
         [['ما ميقات أهل المدينة؟', 'فقهي', 'ذو الحليفة', 'الجحفة', 'يلملم', 'قرن المنازل', 1, 'ميقات أهل المدينة ذو الحليفة', '', ''], ['في أي جبل غار حراء؟', 'ثقافي', 'ثور', 'النور', 'أحد', 'أبو قبيس', 'النور', '', 150, 15]]))),
@@ -1513,23 +1717,29 @@ async function viewBuses() {
   const draw = async () => {
     const list = await rpc('admin_list_buses');
     mount(holder, tbl(['الباص', 'عدد المشتركين', ''], list.length ? list.map(b => h('tr', null, h('td', { class: 'bold' }, busLabel(b.name)), h('td', { class: 'num' }, b.participants),
-      h('td', { class: 'act' }, h('button', { class: 'btn sm ghost', onclick: () => editBus(b) }, 'تعديل'), ' ',
-        btnAct('حذف', 'sm danger', wrapFail(async () => { if (!(await confirmDlg({ title: 'حذف الباص؟', text: b.participants ? `${b.participants} مشترك سيصبحون «بدون باص».` : busLabel(b.name), ok: 'حذف', danger: true }))) return; await rpc('admin_delete_bus', { p_id: b.id }); draw(); }))))) : h('tr', null, h('td', { colspan: 3, class: 'center muted' }, 'لا توجد باصات'))));
+      h('td', { class: 'act' }, h('button', { class: 'btn sm ghost', onclick: () => renameBus(b) }, 'تسمية'), ' ',
+        btnAct('حذف', 'sm danger', wrapFail(async () => { if (!(await confirmDlg({ title: 'حذف الباص؟', text: b.participants ? `${b.participants} مشترك سيصبحون «بدون باص».` : busLabel(b.name), ok: 'حذف', danger: true }))) return; await rpc('admin_delete_bus', { p_id: b.id }); draw(); }))))) : h('tr', null, h('td', { colspan: 3, class: 'center muted' }, 'لا توجد باصات. أضف نطاقاً من الأعلى'))));
   };
-  function editBus(b) {
-    const inp = h('input', { class: 'input', value: b?.name ?? '', placeholder: 'رقم أو اسم الباص (مثال: 5 أو باص النخبة)', maxlength: 40 }), out = h('div');
-    const m = modal([h('h3', null, b ? 'تعديل الباص' : 'باص جديد'), h('div', { class: 'field' }, inp), out, h('div', { class: 'row' }, btnAct('حفظ', '', async () => {
-      try { await rpc('admin_save_bus', { p_id: b?.id ?? null, p_name: inp.value }); m.close(); draw(); } catch (e) { mount(out, alertEl('err', errMsg(e))); }
+  function renameBus(b) {
+    const inp = h('input', { class: 'input', value: b.name, placeholder: 'رقم أو اسم الباص (مثال: 5 أو باص النخبة)', maxlength: 40 }), out = h('div');
+    const m = modal([h('h3', null, 'تسمية الباص'), h('div', { class: 'field' }, inp), out, h('div', { class: 'row' }, btnAct('حفظ', '', async () => {
+      try { await rpc('admin_save_bus', { p_id: b.id, p_name: inp.value }); m.close(); draw(); } catch (e) { mount(out, alertEl('err', errMsg(e))); }
     }), h('button', { class: 'btn ghost', onclick: () => m.close() }, 'إلغاء'))]); inp.focus();
   }
-  const from = h('input', { class: 'input', type: 'number', min: 1, placeholder: 'من', style: { width: '90px' } }), to = h('input', { class: 'input', type: 'number', min: 1, placeholder: 'إلى', style: { width: '90px' } });
-  body(h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: () => editBus(null) }, '+ باص جديد'),
-    h('div', { class: 'row' }, from, to, btnAct('إضافة نطاق أرقام', 'ghost', wrapFail(async () => {
-      const a = +from.value, z = +to.value; if (!a || !z || z < a || z - a > 100) return toast('نطاق غير صالح (حتى 100 باص)', 'err');
-      const have = new Set((await rpc('admin_list_buses')).map(b => b.name)); let n = 0;
-      for (let i = a; i <= z; i++) if (!have.has(String(i))) { await rpc('admin_save_bus', { p_id: null, p_name: String(i) }); n++; }
-      toast(`أُضيف ${n} باص`, 'ok'); draw();
-    })))), h('div', { class: 'card' }, holder), h('p', { class: 'hint' }, 'تُنشأ الباصات تلقائياً أيضاً عند استيراد المشتركين من ملف Excel.'));
+  const from = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: 1, placeholder: 'مثال: 1', style: { width: '120px' }, 'aria-label': 'من باص رقم' });
+  const to = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: 1, placeholder: 'مثال: 12', style: { width: '120px' }, 'aria-label': 'إلى باص رقم' });
+  const add = btnAct('إضافة الباصات', 'gold', wrapFail(async () => {
+    const a = +toLatinDigits(from.value), z = +toLatinDigits(to.value);
+    if (!a || !z || z < a) return toast('اكتب رقم أول باص ثم رقم آخر باص (الأخير لا يقل عن الأول)', 'err');
+    if (z - a + 1 > 100) return toast('الحد الأقصى 100 باص في المرة الواحدة', 'err');
+    const r = await rpc('admin_add_bus_range', { p_from: a, p_to: z });
+    toast(r.added ? `أُضيف ${r.added} باص${r.existing ? ` (${r.existing} موجود مسبقاً)` : ''}` : 'كل هذه الأرقام موجودة مسبقاً', r.added ? 'ok' : '');
+    from.value = ''; to.value = ''; draw();
+  }));
+  body(h('form', { class: 'card', onsubmit: e => { e.preventDefault(); add.click(); } }, h('h3', null, 'إضافة باصات'),
+      h('p', { class: 'hint' }, 'اكتب رقم أول باص ورقم آخر باص وستُضاف كل الأرقام بينهما دفعة واحدة. لإضافة باص واحد اكتب نفس الرقم في الخانتين. الأرقام الموجودة لا تتكرر.'),
+      h('div', { class: 'row', style: { alignItems: 'flex-end' } }, h('div', { class: 'field' }, h('label', null, 'من باص رقم'), from), h('div', { class: 'field' }, h('label', null, 'إلى باص رقم'), to), h('div', { class: 'field' }, add))),
+    h('div', { class: 'card' }, holder), h('p', { class: 'hint' }, 'تُنشأ الباصات أيضاً تلقائياً عند استيراد المشتركين من Excel. زر «تسمية» لتغيير رقم الباص إلى اسم (مثل «باص النخبة»).'));
   await draw();
 }
 
@@ -1642,7 +1852,7 @@ async function viewResults() {
   const sel = (key, opts) => h('select', { class: 'input', onchange: e => { F[key] = e.target.value; draw(); } }, opts.map(([v, l]) => h('option', { value: v }, l)));
   const act = (label, cls, fn, confirm) => btnAct(label, cls, wrapFail(async () => { if (confirm && !(await confirmDlg(confirm))) return; await fn(); adminBoot(); }));
   const ctl = [];
-  if (st === 'closed') ctl.push(act('نشر النتائج', 'gold', () => rpc('admin_publish_results', { p_publish: true }), { title: 'نشر النتائج؟', text: 'سيرى كل مشترك ترتيبه وقائمة المتصدرين ويراجع إجاباته مع الإجابات الصحيحة.' + (rows.some(r => r.is_test) ? ' ⚠️ يوجد محاولات تجريبية بين النتائج!' : ''), ok: 'نشر' }));
+  if (st === 'closed') ctl.push(act('نشر النتائج', 'gold', () => rpc('admin_publish_results', { p_publish: true }), { title: 'نشر النتائج؟', text: 'سيرى كل مشترك ترتيبه وقائمة المتصدرين. الأسئلة والإجابات لا تُعرض للمشاركين (تُراجع عبر رابط الإداريين).' + (rows.some(r => r.is_test) ? ' ⚠️ يوجد محاولات تجريبية بين النتائج!' : ''), ok: 'نشر' }));
   if (st === 'published') ctl.push(act('إخفاء النتائج', 'ghost', () => rpc('admin_publish_results', { p_publish: false }), { title: 'إخفاء النتائج؟', text: 'لن يرى المشتركون الترتيب بعد الآن.', ok: 'إخفاء' }));
   body(
     h('div', { class: 'card noprint' }, h('div', { class: 'row sp' }, h('div', null, h('div', { class: 'muted small' }, 'الحالة'), stateChip(st)), h('div', { class: 'row' }, ctl,
@@ -1651,6 +1861,7 @@ async function viewResults() {
         filtered().map(r => [r.rank, r.name, phoneShow(r.phone), genderLabel(r.gender), busLabel(r.bus_name), r.points, r.correct, +(r.total_ms / 1000).toFixed(1), r.status === 'finished' ? 'أنهى' : 'جارٍ'])))),
       h('button', { class: 'btn ghost', onclick: () => window.print() }, 'طباعة'))),
       st === 'open' ? h('p', { class: 'hint' }, 'المسابقة مفتوحة: الأرقام مباشرة وقد تتغير. يمكن نشر النتائج بعد إنهاء المسابقة.') : st === 'draft' || st === 'scheduled' ? h('p', { class: 'hint' }, 'المسابقة لم تبدأ بعد.') : null),
+    ['closed', 'published'].includes(st) ? reviewCard(s, st) : null,
     h('div', { class: 'toolbar noprint' }, h('input', { class: 'input', placeholder: 'بحث بالاسم أو الجوال', oninput: e => { F.q = e.target.value.trim(); draw(); } }), sel('g', [['', 'الكل'], ['M', 'رجال'], ['F', 'نساء']]),
       sel('bus', [['', 'كل الباصات'], ...buses.map(([id, n]) => [String(id), busLabel(n)])]), sel('st', [['', 'كل الحالات'], ['finished', 'أنهى'], ['in_progress', 'جارٍ']]), cnt),
     h('div', { class: 'card' }, h('h2', { class: 'hide-screen' }, `${CFG.campaign_name} — نتائج مسابقة المعتمرين`), holder));
@@ -1686,6 +1897,35 @@ function showWinners(real, mode) {
 }
 
 /* =====================================================================
+   صفحة مراجعة الأسئلة للإداريين (#/review/<الرمز السري>)
+   الرمز في الرابط فقط (بعد #) فلا يصل إلى الخادم. لا تعمل إلا بعد انتهاء المسابقة وما دام المشرف فعّلها.
+   ===================================================================== */
+async function bootReview(token) {
+  mount($('#app'), modeBars(), brandHeader(), h('main', { class: 'wrap' }, loadingEl()));
+  let r;
+  try { r = await rpcRetry('get_review_sheet', { p_token: token }); }
+  catch (e) { return mount($('#app'), brandHeader(), h('main', { class: 'wrap' }, h('div', { class: 'card center' }, alertEl('err', errMsg(e)), h('button', { class: 'btn', onclick: () => bootReview(token) }, 'إعادة المحاولة')))); }
+  if (!r.ok) {
+    const icon = r.error === 'not_ready' ? '⏳' : '🔒';
+    return mount($('#app'), modeBars(), brandHeader(), h('main', { class: 'wrap' }, h('div', { class: 'card center' }, h('div', { style: { fontSize: '2.6rem' } }, icon),
+      h('h2', null, 'مراجعة الأسئلة'), alertEl(r.error === 'not_ready' ? 'warn' : 'err', r.message),
+      r.error === 'not_ready' ? h('button', { class: 'btn', onclick: () => bootReview(token) }, 'تحديث') : null)));
+  }
+  const box = h('div', { class: 'revlist' });
+  const toggle = h('button', { class: 'btn sm ghost' }, 'إخفاء الإجابات');
+  toggle.onclick = () => { const hid = box.classList.toggle('hideans'); toggle.textContent = hid ? 'إظهار الإجابات' : 'إخفاء الإجابات'; };
+  box.append(...r.questions.map(q => h('div', { class: 'qcard' }, h('div', { class: 'row sp' }, h('div', { class: 'bold grow' }, `${q.n}. ${q.text}`), h('span', { class: 'chip gold' }, CATS[q.category] || '')),
+    h('ol', null, q.options.map(o => h('li', { class: o.correct ? 'right' : '' }, o.text, o.correct ? h('span', { class: 'tick' }, ' ✓') : null))),
+    q.explanation ? h('div', { class: 'hint exp' }, 'الشرح: ' + q.explanation) : null)));
+  mount($('#app'), modeBars(), brandHeader(h('button', { class: 'btn sm gold noprint', onclick: () => window.print() }, 'طباعة')), h('main', { class: 'wrap wide' },
+    h('div', { class: 'alert warn' }, '🔒 هذه الصفحة للإداريين فقط. اقرأ الأسئلة والإجابات على المشاركين بنفسك، ولا ترسل الرابط لهم. قد يُوقف الرابط بعد انتهاء فترة المراجعة.'),
+    h('div', { class: 'card' }, h('h2', { style: { marginTop: 0 } }, 'مراجعة أسئلة المسابقة'),
+      h('div', { class: 'muted' }, [r.trip_name, r.set_names.join('، ')].filter(Boolean).join(' · ')), h('div', { class: 'row mt noprint' }, h('span', { class: 'chip' }, `${r.questions.length} سؤال`), toggle)),
+    r.questions.length ? box : h('p', { class: 'muted center' }, 'لا توجد أسئلة.')));
+  window.scrollTo(0, 0);
+}
+
+/* =====================================================================
    التوجيه والإقلاع
    ===================================================================== */
 const ADMIN_VIEWS = { home: viewHome, questions: viewQuestions, participants: viewParticipants, buses: viewBuses, results: viewResults, settings: viewSettings };
@@ -1695,7 +1935,10 @@ async function route() {
   adminLeave();
   if (!firstRoute) { try { await loadConfig(); } catch { /* نكمل بالإعدادات السابقة */ } }   // تحديث الحالة عند كل تنقل
   firstRoute = false;
-  if ((location.hash || '#/').startsWith('#/admin')) await adminBoot(); else await bootParticipant();
+  const hs = location.hash || '#/';
+  if (hs.startsWith('#/admin')) await adminBoot();
+  else if (hs.startsWith('#/review/')) await bootReview(decodeURIComponent(hs.slice(9)).trim());
+  else await bootParticipant();
 }
 window.addEventListener('hashchange', route);
 
