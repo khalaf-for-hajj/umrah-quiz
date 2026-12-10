@@ -206,6 +206,15 @@ table.tbl{border-collapse:collapse;width:100%;font-size:.95rem;min-width:560px}
 .vbtns{display:flex;gap:6px;align-items:center}
 .vbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:4px 14px;border-radius:99px;border:2px solid var(--line);background:#fff;font-weight:700;font-size:.9rem;cursor:pointer;color:var(--muted)}
 .vbtn.on{border-color:var(--p);background:var(--p-l);color:var(--p-d)} .vbtn.round{width:40px;padding:0}
+.recbox{border:2px solid var(--line);border-radius:14px;padding:12px;background:#fff;margin:10px 0}
+.recbtn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:6px 22px;border-radius:99px;border:0;background:#c0392b;color:#fff;font:inherit;font-weight:800;font-size:1.05rem;cursor:pointer}
+.recbtn.stop{background:#26332f} .recbtn:disabled{opacity:.5;cursor:default}
+.recdot{width:12px;height:12px;border-radius:50%;background:#fff;display:inline-block}
+.recording .recdot{animation:recblink 1s infinite}
+@keyframes recblink{50%{opacity:.25}}
+.meter{height:10px;border-radius:99px;background:var(--line);overflow:hidden;flex:1;min-width:90px}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2e9e6b,#e0b341,#c0392b);transition:width .08s}
+.qtext-adm{font-size:1.15rem;line-height:1.9;font-weight:700;background:var(--p-l);border-radius:12px;padding:12px 14px;margin:8px 0}
 .live{border:2px solid var(--gold);background:linear-gradient(180deg,var(--gold-l),#fff 55%)}
 .livehd{display:flex;align-items:center;gap:8px;margin-bottom:4px} .livehd h3{margin:0}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--bad);flex:none;animation:pulse .9s infinite alternate}
@@ -255,6 +264,7 @@ const CDN = {
   supabase: 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/+esm',
   xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.mini.min.js',
   qr: 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js',
+  lame: 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js',      // ضغط تسجيل المشرف إلى MP3 (يُحمَّل عند أول تسجيل فقط)
 };
 
 /* ============================ أدوات DOM ============================ */
@@ -418,6 +428,76 @@ const loadScript = url => scripts[url] ||= new Promise((ok, no) => {
 const loadXLSX = async () => { await loadScript(CDN.xlsx); return window.XLSX; };
 const loadQR = async () => { await loadScript(CDN.qr); return window.qrcode; };
 const contestUrl = () => location.origin + location.pathname;
+
+/* ============================ الصوت: تسجيل المشرف وتشغيله ============================ */
+const blobB64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('تعذّر قراءة الملف')); r.readAsDataURL(blob); });
+const b64Url = (b64, mime = 'audio/mpeg') => { const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return URL.createObjectURL(new Blob([u8], { type: mime })); };
+
+// يحوّل أي صوت (تسجيل المتصفح أو ملف مرفوع بأي صيغة يفهمها المتصفح) إلى MP3 أحادي صغير يعمل على كل الجوالات:
+// يقصّ الصمت من الطرفين ويرفع الصوت الخافت قليلاً ثم يضغطه (نحو 5 ك.ب لكل ثانية).
+const AUD = {
+  MAX_SEC: 90, RATE: 22050, KBPS: 40,
+  async decode(buf) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) throw new Error('متصفحك لا يدعم معالجة الصوت');
+    const ctx = new AC();
+    try { return await new Promise((ok, no) => { const p = ctx.decodeAudioData(buf, ok, no); p?.catch?.(no); }); }
+    catch { throw new Error('تعذّر قراءة هذا الصوت. جرّب تسجيلاً جديداً أو ملف mp3 أو m4a أو wav'); }
+    finally { try { ctx.close?.(); } catch { /* */ } }
+  },
+  async toMp3(arrayBuffer) {
+    const src = await this.decode(arrayBuffer);
+    if (src.duration < .6) throw new Error('التسجيل قصير جداً');
+    if (src.duration > this.MAX_SEC + 1) throw new Error(`التسجيل أطول من ${this.MAX_SEC} ثانية. اختصره أو قسّمه`);
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const off = new OAC(1, Math.max(1, Math.ceil(src.duration * this.RATE)), this.RATE), node = off.createBufferSource();
+    node.buffer = src; node.connect(off.destination); node.start();
+    const out = await new Promise((ok, no) => { const pr = off.startRendering(); pr?.then?.(ok, no); off.oncomplete = e => ok(e.renderedBuffer); });
+    const f = out.getChannelData(0); let peak = 0;
+    for (let i = 0; i < f.length; i++) { const v = Math.abs(f[i]); if (v > peak) peak = v; }
+    if (peak < .004) throw new Error('لم يُسمع أي صوت في التسجيل. تأكد من الميكروفون وارفع صوتك قليلاً');
+    const th = Math.max(.02, peak * .04); let a = 0, z = f.length - 1;
+    while (a < z && Math.abs(f[a]) < th) a++;
+    while (z > a && Math.abs(f[z]) < th) z--;
+    a = Math.max(0, a - Math.round(.15 * this.RATE)); z = Math.min(f.length - 1, z + Math.round(.3 * this.RATE));
+    const gain = peak < .85 ? Math.min(4, .9 / peak) : 1, pcm = new Int16Array(z - a + 1);
+    for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(f[a + i] * gain * 32767)));
+    await loadScript(CDN.lame);
+    const enc = new window.lamejs.Mp3Encoder(1, this.RATE, this.KBPS), parts = [];
+    for (let i = 0; i < pcm.length; i += 1152) { const b = enc.encodeBuffer(pcm.subarray(i, i + 1152)); if (b.length) parts.push(new Uint8Array(b)); }
+    const fl = enc.flush(); if (fl.length) parts.push(new Uint8Array(fl));
+    const blob = new Blob(parts, { type: 'audio/mpeg' });
+    if (blob.size > 480000) throw new Error('التسجيل كبير جداً، اختصره');
+    return { blob, duration_ms: Math.round(pcm.length / this.RATE * 1000), size: blob.size };
+  },
+};
+// تسجيل من الميكروفون (MediaRecorder) مع مؤشر مستوى الصوت
+function createRecorder() {
+  let stream = null, mr = null, chunks = [], ctx = null, raf = 0, t0 = 0;
+  const cleanup = () => { cancelAnimationFrame(raf); try { stream?.getTracks().forEach(t => t.stop()); } catch { /* */ } try { ctx?.close?.(); } catch { /* */ } stream = ctx = null; };
+  return {
+    get ms() { return performance.now() - t0; },
+    get active() { return !!mr && mr.state === 'recording'; },
+    async start(onLevel) {
+      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('هذا المتصفح لا يدعم التسجيل من الميكروفون. افتح اللوحة من كروم أو سفاري حديث، أو ارفع ملفاً صوتياً بدلاً من ذلك');
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+      catch (e) { throw new Error(e?.name === 'NotAllowedError' ? 'لم يُسمح باستخدام الميكروفون. اسمح به من إعدادات الموقع في المتصفح ثم أعد المحاولة' : e?.name === 'NotFoundError' ? 'لم يُعثر على ميكروفون في هذا الجهاز' : 'تعذّر تشغيل الميكروفون'); }
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => window.MediaRecorder.isTypeSupported?.(t));
+      chunks = []; mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+      mr.start(250); t0 = performance.now();
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext; ctx = new AC();
+        const an = ctx.createAnalyser(); an.fftSize = 512; ctx.createMediaStreamSource(stream).connect(an);
+        const d = new Uint8Array(an.fftSize);
+        const loop = () => { an.getByteTimeDomainData(d); let m = 0; for (let i = 0; i < d.length; i++) m = Math.max(m, Math.abs(d[i] - 128)); onLevel?.(Math.min(1, m / 80)); raf = requestAnimationFrame(loop); };
+        loop();
+      } catch { /* المؤشر اختياري */ }
+    },
+    stop() { return new Promise((ok, no) => { if (!mr) return no(new Error('لا يوجد تسجيل')); mr.onstop = async () => { const type = mr.mimeType || 'audio/webm'; cleanup(); try { ok(await new Blob(chunks, { type }).arrayBuffer()); } catch (e) { no(e); } }; try { mr.stop(); } catch (e) { cleanup(); no(e); } }); },
+    cancel() { try { if (mr && mr.state !== 'inactive') { mr.onstop = null; mr.stop(); } } catch { /* */ } cleanup(); },
+  };
+}
 
 /* ============================ طبقة الاتصال (Supabase أو محلي) ============================ */
 class ApiError extends Error { constructor(m, code) { super(m); this.code = code; } }
@@ -624,7 +704,7 @@ function createLocalBackend(opts = {}) {
   const sweep = () => db.attempts.forEach(advance);
   function payload(a) {
     const q = a.qs[a.cur_idx], Q = db.questions.find(x => x.id === q.question_id), now = Date.now();
-    return { idx: q.idx, total: a.total_questions, text: Q.text, category: Q.category, seconds: q.seconds,
+    return { idx: q.idx, total: a.total_questions, text: Q.text, category: Q.category, seconds: q.seconds, has_audio: !!Q.audio,
       starts_in_ms: Math.max(0, q.shown_at - now), remaining_ms: Math.max(0, q.shown_at + q.seconds * 1000 - now),
       options: a.opts[q.question_id].map(o => ({ token: o.token, text: Q.options.find(x => x.id === o.option_id)?.text })) };
   }
@@ -727,6 +807,14 @@ function createLocalBackend(opts = {}) {
     get_current_question({ p_phone, p_token }) {
       const a = authAtt(p_phone, p_token); if (!a) return BAD; advance(a);
       return a.finished_at ? { ok: true, status: 'finished', summary: summary(a), state: state() } : { ok: true, status: 'in_progress', question: payload(a) };
+    },
+    // تسجيل المشرف للسؤال الحالي فقط
+    get_question_audio({ p_phone, p_token, p_idx }) {
+      const a = authAtt(p_phone, p_token); if (!a) return BAD; advance(a);
+      db.audio_fetches = (db.audio_fetches || 0) + 1;            // عدّاد للاختبار فقط (الوضع التجريبي المحلي)
+      if (a.finished_at || p_idx !== a.cur_idx) return { ok: true, found: false };
+      const Q = db.questions.find(x => x.id === a.qs[a.cur_idx].question_id);
+      return Q?.audio ? { ok: true, found: true, mime: Q.audio.mime, data: Q.audio.data } : { ok: true, found: false };
     },
     submit_answer({ p_phone, p_token, p_idx, p_option }) {
       const a = authAtt(p_phone, p_token); if (!a) return BAD; advance(a);
@@ -861,8 +949,23 @@ function createLocalBackend(opts = {}) {
     admin_save_question({ p }) { const Q = saveQuestion(p); return { ok: true, id: Q.id, has_attempts: hasReal(Q.id) }; },
     admin_list_questions() {
       return db.questions.map(Q => ({ id: Q.id, set_id: Q.set_id, text: Q.text, category: Q.category, explanation: Q.explanation, points: Q.points, seconds: Q.seconds, active: Q.active,
-        correct_option_id: Q.correct_option_id, has_attempts: hasReal(Q.id), options: Q.options.map(o => ({ id: o.id, text: o.text })) }));
+        correct_option_id: Q.correct_option_id, has_attempts: hasReal(Q.id), options: Q.options.map(o => ({ id: o.id, text: o.text })),
+        audio: Q.audio ? { size_bytes: Q.audio.size_bytes, duration_ms: Q.audio.duration_ms, updated_at: Q.audio.updated_at, stale: Q.audio.text !== Q.text } : null }));
     },
+    admin_set_question_audio({ p_question_id, p_mime, p_data, p_duration_ms }) {
+      const Q = db.questions.find(x => x.id === p_question_id); if (!Q) fail('السؤال غير موجود');
+      if (p_mime !== 'audio/mpeg') fail('صيغة الصوت غير مدعومة');
+      if (!p_data || p_data.length < 200 || p_data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(p_data)) fail('ملف الصوت غير صالح');
+      const size = p_data.length / 4 * 3 - (p_data.length - p_data.replace(/=+$/, '').length);
+      if (size > 500000) fail('التسجيل كبير جداً (الحد الأقصى نحو دقيقة ونصف)');
+      Q.audio = { mime: p_mime, data: p_data, size_bytes: size, duration_ms: p_duration_ms ?? 0, text: Q.text, updated_at: new Date().toISOString() };
+      return { ok: true, size_bytes: size, duration_ms: p_duration_ms, stale: false };
+    },
+    admin_get_question_audio({ p_question_id }) {
+      const Q = db.questions.find(x => x.id === p_question_id);
+      return Q?.audio ? { ok: true, found: true, mime: Q.audio.mime, data: Q.audio.data, duration_ms: Q.audio.duration_ms } : { ok: true, found: false };
+    },
+    admin_delete_question_audio({ p_question_id }) { const Q = db.questions.find(x => x.id === p_question_id); if (Q) delete Q.audio; return { ok: true }; },
     admin_set_question_active({ p_id, p_active }) { const Q = db.questions.find(x => x.id === p_id); if (Q) Q.active = p_active; return { ok: true }; },
     admin_delete_question({ p_id }) {
       if (hasReal(p_id)) fail('لا يمكن حذف سؤال له إجابات مسجلة. عطّله بدلاً من حذفه');
@@ -1107,37 +1210,70 @@ let PRACTICE = false;
 /* ---------------------------- القراءة الصوتية للأسئلة (اختيارية) ---------------------------- */
 // تعتمد على صوت الجهاز نفسه (Web Speech). الافتراضي: مغلقة، ويتذكر المشترك اختياره على جهازه.
 const VOICE = (() => {
-  const KEY = 'kq_voice', ok = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+  const KEY = 'kq_voice', tts = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+  const A = typeof Audio !== 'undefined' ? new Audio() : null;           // عنصر صوت واحد يُفتح بنقرة المشترك ثم يُعاد استخدامه (شرط آيفون)
+  const ok = tts || !!A, SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=';
   const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس'];
-  let on = store.get(KEY, false) === true, warned = false, run = 0;
+  let on = store.get(KEY, false) === true, warned = false, run = 0, unlocked = false;
   const voices = () => { try { return speechSynthesis.getVoices() || []; } catch { return []; } };
   const arVoice = () => voices().find(v => /^ar[-_]SA/i.test(v.lang)) || voices().find(v => /^ar/i.test(v.lang)) || null;
   const utter = (text) => { const u = new SpeechSynthesisUtterance(text); u.lang = 'ar-SA'; const v = arVoice(); if (v) u.voice = v; u.rate = .95; return u; };
-  if (ok) try { speechSynthesis.addEventListener?.('voiceschanged', () => {}); } catch { /* */ }
+  if (tts) try { speechSynthesis.addEventListener?.('voiceschanged', () => {}); } catch { /* */ }
+  const unlock = () => {
+    if (!A || unlocked) return; unlocked = true;
+    try { A.src = SILENT; const p = A.play(); p?.then?.(() => { if (A.src === SILENT) A.pause(); }).catch?.(e => { if (e?.name !== 'AbortError') unlocked = false; }); } catch { unlocked = false; }
+  };
+  if (typeof document !== 'undefined') ['pointerdown', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (on) unlock(); }, { passive: true }));
+  // تسجيل المشرف للسؤال الحالي: يُجلب مرة واحدة ويُحفظ لإعادة القراءة، ولا يُجلب أصلاً إن لم يفعّل المشترك القراءة
+  const clip = q => q._clip ||= (async () => {
+    const r = await rpc('get_question_audio', { p_phone: P.phone, p_token: P.token, p_idx: q.idx });
+    return r.ok && r.found ? b64Url(r.data, r.mime) : null;
+  })().catch(() => { q._clip = null; return null; });
+  const speakText = (q) => {
+    if (!tts) return;
+    try { speechSynthesis.cancel(); speechSynthesis.speak(utter(q.text)); q.options.forEach((o, i) => speechSynthesis.speak(utter(`الخيار ${ORD[i] || i + 1}: ${o.text}`))); } catch { /* */ }
+  };
+  // بعد تسجيل المشرف (ترتيب الخيارات يختلف لكل معتمر فلا تُسجَّل) تُقرأ الخيارات بصوت الجهاز إن وُجد فيه صوت عربي
+  const speakOptions = (q) => {
+    if (!tts || !arVoice()) return;
+    try { q.options.forEach((o, i) => speechSynthesis.speak(utter(`الخيار ${ORD[i] || i + 1}: ${o.text}`))); } catch { /* */ }
+  };
+  async function recorded(q, id) {
+    let url = null;
+    try { url = await clip(q); } catch { url = null; }
+    if (id !== run) return;                                   // انتقل المشترك لسؤال آخر أو أوقف القراءة
+    if (!url || !A) return speakText(q);                      // لا تسجيل أو تعذّر تحميله: صوت الجهاز
+    A.onended = () => { A.onended = null; if (id === run) speakOptions(q); };
+    A.onerror = () => { A.onerror = null; if (id === run) speakText(q); };
+    A.src = url;
+    try { await A.play(); } catch (e) { if (id === run && e?.name === 'NotAllowedError') toast('اضغط زر ↻ لسماع السؤال', 'err'); }
+  }
   return {
     supported: ok,
     get on() { return ok && on; },
-    set(v) { on = !!v; store.set(KEY, on); if (!on) this.stop(); },
-    stop() { run++; if (ok) try { speechSynthesis.cancel(); } catch { /* */ } },
+    set(v) { on = !!v; store.set(KEY, on); if (on) unlock(); else this.stop(); },
+    stop() {
+      run++;
+      if (A) { try { A.onended = null; A.onerror = null; A.pause(); } catch { /* */ } }
+      if (tts) try { speechSynthesis.cancel(); } catch { /* */ }
+    },
     // تُستدعى من نقرة المشترك ليسمح المتصفح (خاصة آيفون) بالقراءة التلقائية لاحقاً
-    prime() { if (ok && on) try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* */ } },
-    say(text) { if (!ok) return; try { speechSynthesis.cancel(); speechSynthesis.speak(utter(text)); } catch { /* */ } },
-    // نص السؤال ثم الخيارات، كل جزء مقطع مستقل (أوثق على الجوالات)
+    prime() { if (on) { unlock(); if (tts) try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* */ } } },
+    say(text) { if (!tts) return; try { speechSynthesis.cancel(); speechSynthesis.speak(utter(text)); } catch { /* */ } },
+    prefetch(q) { if (on && q.has_audio && A) clip(q); },
+    release(q) { const c = q._clip; q._clip = undefined; c?.then?.(u => { if (u) try { URL.revokeObjectURL(u); } catch { /* */ } }); },
+    // السؤال: بصوت المشرف إن وُجد له تسجيل، وإلا نص السؤال وخياراته بصوت الجهاز
     question(q) {
       if (!ok || !on) return; const id = ++run;
-      try { speechSynthesis.cancel(); } catch { /* */ }
-      setTimeout(() => {
-        if (id !== run) return;
-        try {
-          speechSynthesis.speak(utter(q.text));
-          q.options.forEach((o, i) => speechSynthesis.speak(utter(`الخيار ${ORD[i] || i + 1}: ${o.text}`)));
-        } catch { /* */ }
-      }, 120);
+      if (A) { try { A.onended = null; A.onerror = null; A.pause(); } catch { /* */ } }
+      try { if (tts) speechSynthesis.cancel(); } catch { /* */ }
+      if (q.has_audio && A) { recorded(q, id); return; }
+      setTimeout(() => { if (id === run) speakText(q); }, 120);
     },
     // تنبيه لطيف إن لم يوجد صوت عربي (لا يمنع المحاولة)
     check() {
       if (!ok) { toast('متصفحك لا يدعم القراءة الصوتية', 'err'); return false; }
-      if (voices().length && !arVoice() && !warned) { warned = true; toast('لم نجد صوتاً عربياً في جهازك، فقد لا تُسمع القراءة. يمكنك إضافة صوت عربي من إعدادات الجهاز', 'err'); }
+      if (tts && voices().length && !arVoice() && !warned) { warned = true; toast('لم نجد صوتاً عربياً في جهازك، فقد لا تُسمع القراءة. يمكنك إضافة صوت عربي من إعدادات الجهاز', 'err'); }
       return true;
     },
   };
@@ -1245,7 +1381,7 @@ function showConfirm(info, justRegistered = false) {
   let action;
   const voiceRow = VOICE.supported ? h('label', { class: 'switch', style: { margin: '6px 0 12px' } },
     h('input', { type: 'checkbox', checked: VOICE.on, onchange: e => { VOICE.set(e.target.checked); if (VOICE.on) { VOICE.check(); VOICE.say('تم تفعيل القراءة الصوتية'); } } }),
-    h('span', null, '🔊 قراءة الأسئلة بالصوت', h('div', { class: 'hint' }, 'يُقرأ السؤال وخياراته بصوت عالٍ (العدّاد لا يتوقف أثناء القراءة). يمكنك تشغيلها أو إيقافها في أي وقت.'))) : null;
+    h('span', null, '🔊 قراءة الأسئلة بالصوت', h('div', { class: 'hint' }, 'يُسمَع السؤال بصوت عالٍ (بصوت المشرف إن وُجد تسجيل للسؤال، وإلا بصوت جهازك). العدّاد لا يتوقف أثناء القراءة، ويمكنك تشغيلها أو إيقافها في أي وقت.'))) : null;
   const begin = () => wrapFail(async () => { VOICE.prime(); await startQuiz(); });
   if (info.attempt === 'finished') action = [alertEl('ok', 'لقد شاركت في المسابقة مسبقاً. شكراً لك!'), btnAct('عرض حالة مشاركتي', '', wrapFail(showFinishedStatus))];
   else if (info.attempt === 'in_progress') action = [alertEl('warn', 'لديك مشاركة قيد التنفيذ.'), rules, voiceRow, btnAct('تابع المسابقة', 'gold block', begin())];
@@ -1341,12 +1477,13 @@ function runQuestion(q, autoToken = null) {
 
   const vb = h('button', { class: 'vbtn', onclick: () => { VOICE.set(!VOICE.on); paintV(); if (VOICE.on) { VOICE.check(); if (shown && !locked) VOICE.question(q); } } });
   const vre = h('button', { class: 'vbtn round', title: 'إعادة قراءة السؤال', 'aria-label': 'إعادة قراءة السؤال', onclick: () => { if (shown && !locked) VOICE.question(q); } }, '↻');
-  function paintV() { vb.classList.toggle('on', VOICE.on); vb.textContent = VOICE.on ? '🔊 القراءة تعمل' : '🔇 قراءة صوتية'; vb.setAttribute('aria-pressed', String(VOICE.on)); vre.classList.toggle('hide', !VOICE.on); }
-  paintV();
+  const vmark = h('span', { class: 'chip', title: 'هذا السؤال مسجَّل بصوت المشرف' }, '🎙️ بصوت المشرف');
+  function paintV() { vb.classList.toggle('on', VOICE.on); vb.textContent = VOICE.on ? '🔊 القراءة تعمل' : '🔇 قراءة صوتية'; vb.setAttribute('aria-pressed', String(VOICE.on)); vre.classList.toggle('hide', !VOICE.on); vmark.classList.toggle('hide', !(VOICE.on && q.has_audio)); }
+  paintV(); VOICE.prefetch(q);
   screen(net, h('div', { class: 'prog' }, h('span', null, `السؤال ${q.idx + 1} من ${q.total}`), h('div', { class: 'bar' }, h('i', { style: { width: (q.idx / q.total * 100) + '%' } }))), timerEl,
-    h('div', { class: 'card' }, h('div', { class: 'qhead' }, h('span', { class: 'chip gold' }, CATS[q.category] || ''), VOICE.supported ? h('div', { class: 'vbtns' }, vre, vb) : null), h('div', { class: 'qtext' }, q.text), box));
+    h('div', { class: 'card' }, h('div', { class: 'qhead' }, h('div', { class: 'row', style: { gap: '6px' } }, h('span', { class: 'chip gold' }, CATS[q.category] || ''), vmark), VOICE.supported ? h('div', { class: 'vbtns' }, vre, vb) : null), h('div', { class: 'qtext' }, q.text), box));
   tick(); startTimer();
-  onLeave(() => { clearInterval(timer); VOICE.stop(); });
+  onLeave(() => { clearInterval(timer); VOICE.stop(); VOICE.release(q); });
   // عند عودة المتصفح للواجهة (بعد قفل الشاشة مثلاً) نزامن العدّاد مع الخادم
   P.resync = () => { if (!locked) resync(); };
 }
@@ -1870,7 +2007,7 @@ function questionsFromText(txt) {
 async function viewQuestions() {
   let [list, sets, cfgS] = await Promise.all([rpc('admin_list_questions'), rpc('admin_list_sets'), rpc('admin_get_settings')]);
   let fcat = '', fq = '', cur = 'all', fcustom = false; const sel = new Set();
-  const holder = h('div'), setBar = h('div', { class: 'setbar' }), bulk = h('div'), cnt = h('span', { class: 'chip' }), timeNote = h('div', { class: 'hint noprint' });
+  const holder = h('div'), setBar = h('div', { class: 'setbar' }), bulk = h('div'), cnt = h('span', { class: 'chip' }), audCnt = h('span', { class: 'chip gold' }), timeNote = h('div', { class: 'hint noprint' });
   const setOf = id => sets.find(z => z.id === id), inSet = id => list.filter(q => q.set_id === id);
   const defaultSet = () => cur !== 'all' ? cur : (sets.find(z => z.used) || sets[0]).id;
   const visible = () => list.filter(q => (cur === 'all' || q.set_id === cur) && (!fcat || q.category === fcat) && (!fq || q.text.includes(fq)) && (!fcustom || q.seconds != null));
@@ -1902,12 +2039,14 @@ async function viewQuestions() {
       h('div', { class: 'row sp' }, h('div', { class: 'row grow', style: { flexWrap: 'nowrap', alignItems: 'flex-start' } },
         h('input', { type: 'checkbox', class: 'pick', checked: sel.has(q.id), 'aria-label': 'تحديد السؤال', onchange: e => { e.target.checked ? sel.add(q.id) : sel.delete(q.id); drawBulk(); } }), h('div', { class: 'bold grow' }, q.text)),
         h('div', { class: 'row' }, cur === 'all' ? h('span', { class: 'chip gray' }, setOf(q.set_id)?.name ?? '—') : null, h('span', { class: 'chip gold' }, CATS[q.category]),
+        q.audio ? h('span', { class: 'chip ' + (q.audio.stale ? 'bad' : 'ok'), title: q.audio.stale ? 'تغيّر نص السؤال بعد التسجيل' : 'يوجد تسجيل بصوتك' }, q.audio.stale ? '🎙️ تسجيل قديم' : '🎙️ بصوتك') : null,
         !q.active ? h('span', { class: 'chip gray' }, 'معطّل') : null, q.points != null ? h('span', { class: 'chip' }, q.points + ' نقطة') : null, q.seconds != null ? h('span', { class: 'chip gold' }, 'وقت خاص: ' + q.seconds + ' ث') : null)),
       h('ol', null, q.options.map(o => h('li', { class: o.id === q.correct_option_id ? 'right' : '' }, o.text, o.id === q.correct_option_id ? ' ✓' : ''))),
       q.explanation ? h('div', { class: 'hint' }, 'الشرح: ' + q.explanation) : null,
       h('div', { class: 'row mt' }, h('button', { class: 'btn sm', onclick: () => questionEditor(q) }, 'تعديل'),
         h('button', { class: 'btn sm ghost', onclick: () => questionEditor({ ...q, id: null, has_attempts: false, options: q.options.map(o => ({ id: null, text: o.text })), correct_option_id: null, _dupIdx: q.options.findIndex(o => o.id === q.correct_option_id), text: q.text }) }, 'نسخ'),
         h('button', { class: 'btn sm ghost', onclick: () => previewQuestion(q) }, 'معاينة'),
+        h('button', { class: 'btn sm ' + (q.audio ? 'gold' : 'ghost'), onclick: () => { const v = visible(); audioDialog(v.map(x => x.id), v.findIndex(x => x.id === q.id)); } }, q.audio ? '🎙️ الصوت' : '🎙️ تسجيل'),
         btnAct(q.active ? 'تعطيل' : 'تفعيل', 'sm ghost', wrapFail(async () => { await rpc('admin_set_question_active', { p_id: q.id, p_active: !q.active }); q.active = !q.active; draw(); })),
         btnAct('حذف', 'sm danger', wrapFail(async () => {
           if (!(await confirmDlg({ title: 'حذف السؤال؟', text: q.text, ok: 'حذف', danger: true }))) return;
@@ -1918,6 +2057,7 @@ async function viewQuestions() {
       custom ? h('a', { href: '#', onclick: e => { e.preventDefault(); fcustom = !fcustom; draw(); } }, fcustom ? 'عرض كل الأسئلة' : 'عرض ذوات الوقت الخاص فقط') : null);
     const act = list.filter(q => q.active).length;
     cnt.textContent = cur === 'all' ? `${list.length} سؤال (${act} مفعّل)` : `${f.length} سؤال في «${setOf(cur)?.name}»`;
+    audCnt.textContent = `🎙️ بصوتك: ${f.filter(q => q.audio).length} من ${f.length}`;
   };
   const reload = async () => { [list, sets] = await Promise.all([rpc('admin_list_questions'), rpc('admin_list_sets')]); if (cur !== 'all' && !setOf(cur)) cur = 'all'; [...sel].forEach(id => { if (!list.some(q => q.id === id)) sel.delete(id); }); draw(); };
 
@@ -1937,10 +2077,11 @@ async function viewQuestions() {
   }
 
   body(h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: () => questionEditor(null) }, '+ سؤال جديد'), h('button', { class: 'btn gold', onclick: () => importQuestions() }, 'استيراد'),
+    h('button', { class: 'btn ghost', onclick: () => { const v = visible(); if (!v.length) return toast('لا توجد أسئلة لتسجيلها', 'err'); const first = v.findIndex(x => !x.audio); audioDialog(v.map(x => x.id), first < 0 ? 0 : first); } }, '🎙️ تسجيل صوت الأسئلة'),
     btnAct('تصدير', 'ghost', wrapFail(async () => {
       await saveXlsx('أسئلة-المسابقة.xlsx', 'الأسئلة', ['السؤال', 'التصنيف', 'الاختيار 1', 'الاختيار 2', 'الاختيار 3', 'الاختيار 4', 'الاختيار 5', 'الاختيار 6', 'الإجابة الصحيحة', 'الشرح', 'النقاط', 'الوقت (ثانية)', 'الحالة', 'المجموعة'],
         visible().map(q => [q.text, CATS[q.category], ...[0, 1, 2, 3, 4, 5].map(i => q.options[i]?.text ?? ''), q.options.findIndex(o => o.id === q.correct_option_id) + 1, q.explanation ?? '', q.points ?? '', q.seconds ?? '', q.active ? 'مفعّل' : 'معطّل', setOf(q.set_id)?.name ?? '']));
-    })), cnt),
+    })), cnt, audCnt),
     h('div', { class: 'card' }, h('div', { class: 'small bold mb' }, 'مجموعات الأسئلة (رصيد الأسئلة)'), setBar,
       h('p', { class: 'hint' }, '● = مجموعة مستخدمة في الرحلة الحالية (تُحدَّد من الإعدادات). أسئلة المجموعات غير المحددة تبقى محفوظة لرحلات قادمة.'), timeNote),
     h('div', { class: 'toolbar' }, h('input', { class: 'input', placeholder: 'بحث في الأسئلة', oninput: e => { fq = e.target.value.trim(); draw(); } }),
@@ -1990,6 +2131,105 @@ async function viewQuestions() {
       h('div', { class: 'card' }, h('div', { class: 'qcat' }, h('span', { class: 'chip gold' }, CATS[q.category])), h('div', { class: 'qtext' }, q.text),
         h('div', { class: 'opts' }, q.options.map((o, i) => h('div', { class: 'opt' }, h('span', { class: 'k' }, LETTERS[i]), h('span', { class: 'grow' }, o.text))))),
       h('button', { class: 'btn ghost block', onclick: () => m.close() }, 'إغلاق')]);
+  }
+
+  /* ---- تسجيل صوت المشرف لكل سؤال (بالميكروفون أو برفع ملف) ---- */
+  function audioDialog(ids, startPos = 0) {
+    let pos = Math.max(0, startPos), rec = null, pend = null, st = 'idle', tick = 0, player = null, playUrl = null;
+    const head = h('div'), qbox = h('div'), stat = h('div', { style: { margin: '12px 0' } }), ctrl = h('div', { style: { margin: '12px 0' } }), prev = h('div'), nav = h('div'), out = h('div');
+    const meter = h('div', { class: 'meter' }, h('i')), clock = h('span', { class: 'num bold', style: { minWidth: '46px' } }, '0:00');
+    const cq = () => list.find(x => x.id === ids[pos]);
+    const sz = b => b >= 1024 ? Math.round(b / 1024) + ' ك.ب' : b + ' بايت', secs = ms => Math.max(1, Math.round((ms || 0) / 1000)) + ' ث';
+    const err = e => { const m = errMsg(e); mount(out, alertEl('err', /admin_(set|get|delete)_question_audio/.test(m) ? 'شغّل ملف schema.sql كاملاً في Supabase أولاً لتفعيل التسجيل الصوتي، ثم أعد المحاولة.' : m)); };
+    const stopPlay = () => { try { player?.pause(); } catch { /* */ } player = null; if (playUrl) { URL.revokeObjectURL(playUrl); playUrl = null; } };
+    const dropPend = () => { if (pend) { URL.revokeObjectURL(pend.url); pend = null; } };
+    function closeAll() { clearInterval(tick); rec?.cancel(); rec = null; stopPlay(); dropPend(); m.close(); }
+
+    async function finishBuffer(ab) {
+      st = 'processing'; paint(); out.replaceChildren();
+      try {
+        const r = await AUD.toMp3(ab);
+        dropPend(); pend = { url: URL.createObjectURL(r.blob), b64: await blobB64(r.blob), duration_ms: r.duration_ms, size: r.size };
+      } catch (e) { err(e); }
+      st = 'idle'; paint();
+    }
+    async function startRec() {
+      out.replaceChildren(); stopPlay();
+      try {
+        rec = createRecorder(); await rec.start(l => { meter.firstChild.style.width = Math.round(l * 100) + '%'; });
+      } catch (e) { rec = null; return err(e); }
+      st = 'recording'; paint();
+      clearInterval(tick);
+      tick = setInterval(() => {
+        const sec = Math.floor(rec.ms / 1000); clock.textContent = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+        if (sec >= AUD.MAX_SEC) stopRec();
+      }, 250);
+    }
+    async function stopRec() {
+      if (!rec) return; clearInterval(tick); const r = rec; rec = null;
+      let ab; try { ab = await r.stop(); } catch (e) { st = 'idle'; paint(); return err(e); }
+      await finishBuffer(ab);
+    }
+    async function pickAudio() {
+      if (st !== 'idle') return;
+      const f = await pickFile('audio/*,.mp3,.m4a,.wav,.ogg,.aac,.webm,.opus'); if (!f) return;
+      if (f.size > 30e6) return err(new Error('الملف كبير جداً. اختر ملفاً أقصر من دقيقة ونصف'));
+      try { await finishBuffer(await f.arrayBuffer()); } catch (e) { err(e); }
+    }
+    async function listen() {
+      stopPlay(); const q = cq();
+      try { const r = await rpc('admin_get_question_audio', { p_question_id: q.id }); if (!r.found) return toast('لا يوجد تسجيل', 'err'); playUrl = b64Url(r.data, r.mime); player = new Audio(playUrl); await player.play(); }
+      catch (e) { err(e); }
+    }
+    async function save(goNext) {
+      const q = cq(); out.replaceChildren();
+      try {
+        const r = await rpc('admin_set_question_audio', { p_question_id: q.id, p_mime: 'audio/mpeg', p_data: pend.b64, p_duration_ms: pend.duration_ms });
+        q.audio = { size_bytes: r.size_bytes, duration_ms: pend.duration_ms, updated_at: new Date().toISOString(), stale: false };
+        dropPend(); draw(); toast('تم حفظ التسجيل', 'ok');
+        if (goNext && pos < ids.length - 1) { pos++; stopPlay(); out.replaceChildren(); } else if (goNext) toast('هذا آخر سؤال في القائمة 👏', 'ok');
+        paint();
+      } catch (e) { err(e); }
+    }
+    async function remove() {
+      const q = cq(); if (!(await confirmDlg({ title: 'حذف تسجيل هذا السؤال؟', text: 'سيعود السؤال لقراءة جهاز المعتمر بصوته الافتراضي.', ok: 'حذف', danger: true }))) return;
+      try { await rpc('admin_delete_question_audio', { p_question_id: q.id }); q.audio = null; stopPlay(); draw(); toast('حُذف التسجيل', 'ok'); paint(); } catch (e) { err(e); }
+    }
+    async function go(n) {
+      if (n < 0 || n >= ids.length || st !== 'idle') return;
+      if (pend && !(await confirmDlg({ title: 'تجاهل التسجيل غير المحفوظ؟', text: 'لم تحفظ التسجيل الحالي بعد.', ok: 'تجاهل وانتقال' }))) return;
+      dropPend(); stopPlay(); out.replaceChildren(); pos = n; paint();
+    }
+
+    function paint() {
+      const q = cq(); if (!q) return;
+      mount(head, h('div', { class: 'row sp' }, h('h3', { style: { margin: 0 } }, '🎙️ صوت السؤال'), ids.length > 1 ? h('span', { class: 'chip' }, `${pos + 1} من ${ids.length}`) : null));
+      mount(qbox, h('div', { class: 'qtext-adm' }, q.text),
+        h('div', { class: 'hint' }, 'اقرأ نص السؤال فقط بوضوح وهدوء. لا تقرأ الخيارات ولا تذكر الإجابة الصحيحة: ترتيب الخيارات يختلف من معتمر لآخر، وتُقرأ خياراته بصوت جهازه بعد تسجيلك إن كان فيه صوت عربي.'));
+      mount(stat, q.audio
+        ? [h('div', { class: 'row' }, h('span', { class: 'chip ok' }, `✅ يوجد تسجيل (${secs(q.audio.duration_ms)} · ${sz(q.audio.size_bytes)})`),
+            h('button', { class: 'btn sm ghost', onclick: listen }, '▶ استماع'), h('button', { class: 'btn sm danger', onclick: remove }, '🗑 حذف التسجيل')),
+          q.audio.stale ? alertEl('warn', '⚠️ تغيّر نص السؤال بعد هذا التسجيل. أعد التسجيل ليطابق النص الجديد.') : null]
+        : h('div', { class: 'row' }, h('span', { class: 'chip gray' }, 'لا يوجد تسجيل — سيقرأ جهاز المعتمر السؤال بصوته الافتراضي')));
+      const idle = st === 'idle';
+      mount(ctrl, st === 'recording'
+        ? h('div', { class: 'recbox recording' }, h('div', { class: 'row' }, h('button', { class: 'recbtn stop', onclick: stopRec }, h('i', { class: 'recdot' }), 'إيقاف التسجيل'), clock, meter),
+            h('div', { class: 'hint' }, 'تكلّم الآن… يتوقف تلقائياً بعد ' + AUD.MAX_SEC + ' ثانية.'))
+        : st === 'processing' ? h('div', { class: 'recbox center' }, h('div', { class: 'loading' }, 'جارٍ معالجة الصوت وضغطه…'))
+        : h('div', { class: 'row' }, h('button', { class: 'recbtn', disabled: !idle, onclick: startRec }, h('i', { class: 'recdot' }), pend || q.audio ? 'تسجيل جديد' : 'ابدأ التسجيل'),
+            h('button', { class: 'btn ghost', disabled: !idle, onclick: pickAudio }, '📁 رفع ملف صوتي')));
+      mount(prev, pend ? h('div', { class: 'recbox' }, h('div', { class: 'small bold mb' }, `مراجعة قبل الحفظ (${secs(pend.duration_ms)} · ${sz(pend.size)})`),
+        h('audio', { controls: true, src: pend.url, style: { width: '100%' } }),
+        h('div', { class: 'row mt' }, btnAct('💾 حفظ', '', () => save(false)),
+          pos < ids.length - 1 ? btnAct('💾 حفظ والتالي ◀', 'gold', () => save(true)) : null,
+          h('button', { class: 'btn ghost', onclick: () => { dropPend(); paint(); } }, 'تجاهل'))) : null);
+      mount(nav, h('div', { class: 'row sp mt' }, h('div', { class: 'row' },
+        h('button', { class: 'btn sm ghost', disabled: pos === 0 || !idle, onclick: () => go(pos - 1) }, '▶ السابق'),
+        h('button', { class: 'btn sm ghost', disabled: pos >= ids.length - 1 || !idle, onclick: () => go(pos + 1) }, 'التالي ◀')),
+        h('button', { class: 'btn ghost', onclick: async () => { if (st !== 'idle' || (pend && !(await confirmDlg({ title: 'إغلاق دون حفظ؟', text: 'التسجيل الحالي لم يُحفظ بعد.', ok: 'إغلاق' })))) return; closeAll(); } }, 'إغلاق')));
+    }
+    const m = modal([head, qbox, stat, ctrl, out, prev, nav], { big: true, dismiss: false });
+    paint();
   }
 
   /* ---- استيراد (ملف أو لصق) ---- */
