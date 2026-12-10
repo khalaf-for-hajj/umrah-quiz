@@ -899,6 +899,39 @@ function createLocalBackend(opts = {}) {
       return { ok: true, added, existing: p_to - p_from + 1 - added };
     },
     admin_delete_bus({ p_id }) { db.buses = db.buses.filter(b => b.id !== p_id); db.participants.forEach(p => { if (p.bus_id === p_id) p.bus_id = null; }); return { ok: true }; },
+    admin_question_stats({ p_include_test }) {
+      sweep();
+      const inc = !!p_include_test, atts = db.attempts.filter(a => !a.bot && (inc || !a.is_test)), per = new Map();
+      atts.forEach(a => a.qs.forEach(q => {
+        if (!['answered', 'timeout'].includes(q.status)) return;
+        const o = per.get(q.question_id) || { shown: 0, answered: 0, correct: 0, wrong: 0, timeout: 0, ms: 0, ch: {} }; per.set(q.question_id, o);
+        o.shown++;
+        if (q.status === 'timeout') o.timeout++; else { o.answered++; o.ms += q.elapsed_ms || 0; if (q.is_correct) o.correct++; else o.wrong++; if (q.chosen) o.ch[q.chosen] = (o.ch[q.chosen] || 0) + 1; }
+      }));
+      const rows = [...per].map(([id, o]) => {
+        const Q = db.questions.find(x => x.id === id); if (!Q) return null;
+        return { question_id: id, text: Q.text, category: Q.category, set_name: db.sets.find(z => z.id === Q.set_id)?.name ?? null, active: Q.active,
+          shown: o.shown, answered: o.answered, correct: o.correct, wrong: o.wrong, timeout: o.timeout,
+          error_pct: Math.round(1000 * (o.wrong + o.timeout) / o.shown) / 10, correct_pct: Math.round(1000 * o.correct / o.shown) / 10, avg_ms: o.answered ? Math.round(o.ms / o.answered) : null,
+          options: Q.options.map(op => ({ text: op.text, correct: op.id === Q.correct_option_id, count: o.ch[op.id] || 0 })) };
+      }).filter(Boolean).sort((x, y) => y.error_pct - x.error_pct || y.shown - x.shown || x.text.localeCompare(y.text));
+      return { ok: true, include_test: inc, test_attempts: db.attempts.filter(a => a.is_test).length, attempts: atts.length, rows };
+    },
+    admin_participant_answers({ p_participant }) {
+      const p = part(p_participant); if (!p) fail('المشترك غير موجود');
+      const a = attOf(p); if (a) advance(a);
+      const info = { id: p.id, name: p.name, phone: p.phone, gender: p.gender, bus_name: busName(p.bus_id), is_test: p.is_test };
+      if (!a) return { ok: true, participant: info, attempt: null, answers: [] };
+      const rk = a.finished_at ? ranking().find(r => r.participant_id === p.id) : null;
+      const answers = a.qs.map(q => {
+        const Q = db.questions.find(x => x.id === q.question_id);
+        return { idx: q.idx, question_id: q.question_id, text: Q?.text, category: Q?.category, status: q.status,
+          chosen: q.chosen ? Q?.options.find(o => o.id === q.chosen)?.text ?? null : null, correct_text: Q?.options.find(o => o.id === Q.correct_option_id)?.text ?? null,
+          is_correct: q.is_correct, elapsed_ms: q.elapsed_ms, seconds: q.seconds, points: q.points || 0 };
+      });
+      return { ok: true, participant: info, attempt: { status: a.finished_at ? 'finished' : 'in_progress', started_at: iso(a.started_at), finished_at: iso(a.finished_at), points: a.total_points,
+        correct_count: a.correct_count, total_questions: a.total_questions, total_ms: a.total_ms, resume_count: a.resume_count, rank: rk ? rk.rnk : null, is_test: a.is_test }, answers };
+    },
     admin_list_participants() {
       return db.participants.map(p => { const a = attOf(p); return { id: p.id, name: p.name, phone: p.phone, gender: p.gender, bus_id: p.bus_id, bus_name: busName(p.bus_id),
         source: p.source, is_test: p.is_test, bus_changes: p.bus_changes || 0, bus_changed_at: iso(p.bus_changed_at), status: !a ? 'none' : a.finished_at ? 'finished' : 'in_progress', points: a ? a.total_points : null }; });
@@ -1474,7 +1507,7 @@ async function bootParticipant() {
 /* =====================================================================
    لوحة المشرف (#/admin)
    ===================================================================== */
-const ADMIN_TABS = [['home', 'الرئيسية'], ['questions', 'الأسئلة'], ['participants', 'المشتركون'], ['buses', 'الباصات'], ['results', 'النتائج'], ['settings', 'الإعدادات']];
+const ADMIN_TABS = [['home', 'الرئيسية'], ['questions', 'الأسئلة'], ['participants', 'المشتركون'], ['buses', 'الباصات'], ['results', 'النتائج'], ['reports', 'التقارير'], ['settings', 'الإعدادات']];
 const STATE_LABEL = { draft: 'مسودة', scheduled: 'مجدولة', open: 'مفتوحة', closed: 'مغلقة', published: 'نتائج منشورة' };
 const stateChip = st => h('span', { class: 'statelabel st-' + st }, STATE_LABEL[st] || st);
 let adminTimers = [];
@@ -2038,7 +2071,7 @@ async function viewParticipants() {
     mount(holder, tbl(['الاسم', 'الجوال', 'الجنس', 'الباص', 'الحالة', 'النقاط', ''], shown.length ? shown.map(p => h('tr', null,
       h('td', { class: 'bold' }, p.name, p.is_test ? h('span', { class: 'chip bad', style: { marginInlineStart: '6px' } }, 'تجريبي') : null), h('td', { class: 'num' }, phoneShow(p.phone)), h('td', null, genderLabel(p.gender)), h('td', null, busLabel(p.bus_name), p.bus_changes ? h('span', { class: 'chip gold', style: { marginInlineStart: '6px' }, title: p.bus_changed_at ? 'آخر تعديل: ' + fmtDate(p.bus_changed_at) : '' }, `غيّر باصه ×${p.bus_changes}`) : null),
       h('td', null, h('span', { class: 'chip ' + ST[p.status][1] }, ST[p.status][0])), h('td', { class: 'num' }, p.points ?? '—'),
-      h('td', { class: 'act' }, h('button', { class: 'btn sm ghost', onclick: () => editP(p) }, 'تعديل'), ' ',
+      h('td', { class: 'act' }, p.status !== 'none' ? [btnAct('إجاباته', 'sm gold', wrapFail(() => answersDialog(p.id))), ' '] : null, h('button', { class: 'btn sm ghost', onclick: () => editP(p) }, 'تعديل'), ' ',
         btnAct('حذف', 'sm danger', wrapFail(async () => { if (!(await confirmDlg({ title: 'حذف المشترك؟', text: `${p.name} — ${phoneShow(p.phone)}` + (p.status !== 'none' ? ' (ستُحذف مشاركته أيضاً)' : ''), ok: 'حذف', danger: true }))) return; await rpc('admin_delete_participant', { p_id: p.id }); list = list.filter(x => x.id !== p.id); draw(); }))))) : h('tr', null, h('td', { colspan: 7, class: 'center muted' }, 'لا يوجد مشتركون مطابقون'))),
       !all && f.length > LIMIT ? h('button', { class: 'btn ghost block mt', onclick: () => { all = true; draw(); } }, `عرض الكل (${f.length})`) : null);
   };
@@ -2124,7 +2157,8 @@ async function viewResults() {
   const draw = () => {
     const f = filtered(); cnt.textContent = `${f.length} نتيجة`;
     mount(holder, tbl(['الترتيب', 'الاسم', 'الجوال', 'الجنس', 'الباص', 'النقاط', 'الصحيح', 'الزمن', 'الحالة'], f.length ? f.map(r => h('tr', null,
-      h('td', { class: 'num bold' }, medal(r.rank)), h('td', { class: 'bold' }, r.name, r.is_test ? h('span', { class: 'chip bad', style: { marginInlineStart: '6px' } }, 'تجريبي') : null), h('td', { class: 'num' }, phoneShow(r.phone)),
+      h('td', { class: 'num bold' }, medal(r.rank)), h('td', { class: 'bold' }, r.name, r.is_test ? h('span', { class: 'chip bad', style: { marginInlineStart: '6px' } }, 'تجريبي') : null, ' ',
+        h('button', { class: 'btn sm ghost noprint', style: { minHeight: '28px', padding: '0 10px', fontSize: '.8rem' }, onclick: wrapFail(() => answersDialog(r.participant_id)) }, 'إجاباته')), h('td', { class: 'num' }, phoneShow(r.phone)),
       h('td', null, genderLabel(r.gender)), h('td', null, busLabel(r.bus_name)), h('td', { class: 'num bold' }, fmtN(r.points)), h('td', { class: 'num' }, r.correct), h('td', { class: 'num' }, fmtSec(r.total_ms)),
       h('td', null, h('span', { class: 'chip ' + (r.status === 'finished' ? 'ok' : 'gold') }, r.status === 'finished' ? 'أنهى' : 'جارٍ')))) : h('tr', null, h('td', { colspan: 9, class: 'center muted' }, 'لا توجد نتائج بعد')), 'print-area'));
   };
@@ -2145,6 +2179,94 @@ async function viewResults() {
       sel('bus', [['', 'كل الباصات'], ...buses.map(([id, n]) => [String(id), busLabel(n)])]), sel('st', [['', 'كل الحالات'], ['finished', 'أنهى'], ['in_progress', 'جارٍ']]), cnt),
     h('div', { class: 'card' }, h('h2', { class: 'hide-screen' }, `${CFG.campaign_name} — نتائج مسابقة المعتمرين`), holder));
   draw();
+}
+
+/* ---------------------------- إجابات معتمر (للمشرف) ---------------------------- */
+const ANS_STATUS = r => r.status === 'pending' ? ['لم يصل إليه', 'gray'] : r.status === 'timeout' ? ['انتهى الوقت', 'bad'] : r.is_correct ? ['صحيحة', 'ok'] : ['خاطئة', 'bad'];
+async function answersDialog(pid) {
+  const d = await rpc('admin_participant_answers', { p_participant: pid }), P_ = d.participant, A = d.attempt;
+  const head = h('div', null, h('h3', { style: { marginBottom: '2px' } }, '📋 إجابات: ', P_.name, P_.is_test ? h('span', { class: 'chip bad', style: { marginInlineStart: '6px' } }, 'تجريبي') : null),
+    h('div', { class: 'muted small' }, busLabel(P_.bus_name), ' · ', genderLabel(P_.gender), ' · ', h('span', { class: 'num' }, phoneShow(P_.phone))));
+  let content;
+  if (!A) content = alertEl('info', 'لم يبدأ هذا المشترك المسابقة بعد، فلا توجد إجابات.');
+  else {
+    const rows = d.answers.map(r => {
+      const [lab, cls] = ANS_STATUS(r), mine = r.status === 'pending' ? '—' : r.chosen ?? 'لم يجب';
+      return h('tr', null, h('td', { class: 'num' }, r.idx + 1), h('td', { style: { minWidth: '210px' } }, r.text, h('div', { class: 'small muted' }, CATS[r.category] || '')),
+        h('td', { class: r.status !== 'pending' && r.is_correct ? 'bold' : '', style: { color: r.status === 'pending' ? '' : r.is_correct ? 'var(--ok)' : 'var(--bad)' } }, mine),
+        h('td', { class: 'bold' }, r.correct_text ?? '—'), h('td', null, h('span', { class: 'chip ' + cls }, lab)),
+        h('td', { class: 'num', style: { whiteSpace: 'nowrap' } }, r.elapsed_ms == null ? '—' : fmtSec(r.elapsed_ms)), h('td', { class: 'num bold' }, r.status === 'pending' ? '—' : r.points));
+    });
+    content = [h('div', { class: 'row mb' },
+        h('span', { class: 'chip ' + (A.status === 'finished' ? 'ok' : 'gold') }, A.status === 'finished' ? 'أنهى المسابقة' : 'جارٍ'),
+        h('span', { class: 'chip' }, `النقاط: ${fmtN(A.points)}`), h('span', { class: 'chip' }, `الصحيحة: ${A.correct_count}/${A.total_questions}`),
+        A.rank != null ? h('span', { class: 'chip gold' }, `الترتيب: ${medal(A.rank)}`) : null, h('span', { class: 'chip gray' }, `زمن الإجابات: ${fmtDur(A.total_ms)}`),
+        A.resume_count ? h('span', { class: 'chip gray' }, `عاد للمسابقة ${A.resume_count} مرة`) : null),
+      tbl(['#', 'السؤال', 'إجابته', 'الإجابة الصحيحة', 'الحالة', 'الزمن', 'النقاط'], rows)];
+  }
+  const m = modal([head, h('div', { class: 'mt' }, content),
+    h('div', { class: 'row mt' }, A ? btnAct('تصدير Excel', 'ghost', wrapFail(() => saveXlsx(`إجابات-${P_.name}.xlsx`, 'الإجابات', ['#', 'السؤال', 'التصنيف', 'إجابته', 'الإجابة الصحيحة', 'الحالة', 'الزمن (ثانية)', 'النقاط'],
+      d.answers.map(r => [r.idx + 1, r.text, CATS[r.category] || '', r.status === 'pending' ? '' : r.chosen ?? 'لم يجب', r.correct_text ?? '', ANS_STATUS(r)[0], r.elapsed_ms == null ? '' : +(r.elapsed_ms / 1000).toFixed(1), r.status === 'pending' ? '' : r.points])))) : null,
+      h('button', { class: 'btn', onclick: () => m.close() }, 'إغلاق'))], { big: true });
+}
+
+/* ---------------------------- التقارير: أي سؤال فيه نسبة خطأ كبيرة؟ + إجابات أي معتمر ---------------------------- */
+const diffOf = r => r.error_pct >= 50 ? ['صعب', 'bad'] : r.error_pct >= 30 ? ['متوسط', 'gold'] : ['سهل', 'ok'];
+async function viewReports() {
+  let inc = false, sortBy = 'err', data = await rpc('admin_question_stats', { p_include_test: inc }), parts = await rpc('admin_list_participants');
+  const open = new Set(), box = h('div'), sum = h('div', { class: 'row small muted' }), who = h('div'), q = { v: '' };
+  const SORTS = { err: ['الأكثر خطأً أولاً', (x, y) => y.error_pct - x.error_pct || y.shown - x.shown], easy: ['الأقل خطأً أولاً', (x, y) => x.error_pct - y.error_pct || y.shown - x.shown],
+    shown: ['الأكثر ظهوراً', (x, y) => y.shown - x.shown], slow: ['الأبطأ إجابةً', (x, y) => (y.avg_ms ?? -1) - (x.avg_ms ?? -1)], timeout: ['الأكثر انتهاءً للوقت', (x, y) => y.timeout - x.timeout || y.error_pct - x.error_pct] };
+  const wrongTop = r => { const w = r.options.filter(o => !o.correct).sort((a, b) => b.count - a.count)[0], c = r.options.find(o => o.correct); return w && w.count > 0 ? { w, c } : null; };
+  const drawQ = () => {
+    const rows = [...data.rows].sort(SORTS[sortBy][1]);
+    mount(sum, h('span', { class: 'chip' }, `${fmtN(data.attempts)} محاولة`), h('span', { class: 'chip' }, `${fmtN(rows.length)} سؤالاً`),
+      h('span', { class: 'hint', style: { margin: 0 } }, 'نسبة الخطأ = (الخاطئة + التي انتهى وقتها) ÷ من ظهر لهم السؤال'));
+    if (!rows.length) return mount(box, alertEl('info', 'لا توجد إجابات مسجلة بعد. تظهر الإحصاءات بمجرد أن يجيب المشاركون.'));
+    const trs = rows.flatMap((r, i) => {
+      const [dl, dc] = diffOf(r), wt = wrongTop(r), suspicious = wt && r.shown >= 5 && wt.w.count > (wt.c?.count || 0), isOpen = open.has(r.question_id);
+      const main = h('tr', { style: { cursor: 'pointer' }, onclick: () => { isOpen ? open.delete(r.question_id) : open.add(r.question_id); drawQ(); } },
+        h('td', { class: 'num' }, (isOpen ? '▾ ' : '▸ ') + (i + 1)),
+        h('td', { style: { minWidth: '230px' } }, h('div', { class: 'bold' }, r.text), h('div', { class: 'row', style: { gap: '6px', marginTop: '4px' } },
+          h('span', { class: 'chip ' + dc }, dl), r.set_name ? h('span', { class: 'chip gray' }, r.set_name) : null, r.shown < 5 ? h('span', { class: 'chip gray' }, 'عيّنة صغيرة') : null,
+          suspicious ? h('span', { class: 'chip bad', title: 'أكثر المشاركين اختاروا خياراً خاطئاً بعينه؛ تأكد أن مفتاح الإجابة الصحيحة سليم' }, '⚠️ راجع مفتاح الإجابة') : null)),
+        h('td', { class: 'num' }, r.shown), h('td', { class: 'num', style: { color: 'var(--ok)' } }, r.correct), h('td', { class: 'num', style: { color: 'var(--bad)' } }, r.wrong), h('td', { class: 'num' }, r.timeout),
+        h('td', { style: { minWidth: '130px' } }, h('div', { class: 'row', style: { gap: '8px', flexWrap: 'nowrap' } }, h('div', { class: 'pbar ' + (r.error_pct >= 50 ? 'low' : r.error_pct >= 30 ? 'mid' : ''), style: { flex: 1 } }, h('i', { style: { width: r.error_pct + '%' } })),
+          h('b', { class: 'num' }, r.error_pct + '%'))),
+        h('td', { class: 'num', style: { whiteSpace: 'nowrap' } }, r.avg_ms == null ? '—' : fmtSec(r.avg_ms)));
+      if (!isOpen) return [main];
+      const tot = r.options.reduce((n, o) => n + o.count, 0) || 1;
+      const det = h('tr', null, h('td', null), h('td', { colspan: 7, style: { background: 'var(--p-xl)' } },
+        h('div', { class: 'small muted', style: { marginBottom: '4px' } }, 'توزيع اختيارات من أجاب (✓ = الإجابة الصحيحة):'),
+        r.options.map(o => h('div', { class: 'row', style: { gap: '8px', flexWrap: 'nowrap', marginBottom: '4px' } },
+          h('span', { style: { flex: '0 0 46%', minWidth: 0, color: o.correct ? 'var(--ok)' : '', fontWeight: o.correct ? 800 : 400 } }, (o.correct ? '✓ ' : '') + o.text),
+          h('div', { class: 'pbar', style: { flex: 1 } }, h('i', { style: { width: Math.round(100 * o.count / tot) + '%', background: o.correct ? 'var(--ok)' : 'var(--bad)' } })),
+          h('span', { class: 'num small', style: { flex: '0 0 70px' } }, `${o.count} (${Math.round(100 * o.count / tot)}%)`)))));
+      return [main, det];
+    });
+    mount(box, tbl(['#', 'السؤال', 'ظهر لـ', 'صحيحة', 'خاطئة', 'انتهى الوقت', 'نسبة الخطأ', 'متوسط الزمن'], trs));
+  };
+  const reload = async () => { data = await rpc('admin_question_stats', { p_include_test: inc }); drawQ(); };
+  const drawWho = () => {
+    const t = toLatinDigits(q.v).replace(/^0/, ''), list = parts.filter(p => p.status !== 'none' && (!q.v || p.name.includes(q.v) || p.phone.includes(t))).slice(0, 8);
+    mount(who, !parts.some(p => p.status !== 'none') ? h('p', { class: 'muted' }, 'لم يبدأ أحد المسابقة بعد.')
+      : list.length ? tbl(['الاسم', 'الباص', 'الحالة', 'النقاط', ''], list.map(p => h('tr', null, h('td', { class: 'bold' }, p.name), h('td', null, busLabel(p.bus_name)),
+          h('td', null, h('span', { class: 'chip ' + (p.status === 'finished' ? 'ok' : 'gold') }, p.status === 'finished' ? 'أنهى' : 'جارٍ')), h('td', { class: 'num' }, p.points ?? '—'),
+          h('td', { class: 'act' }, btnAct('عرض الإجابات', 'sm gold', wrapFail(() => answersDialog(p.id)))))))
+        : h('p', { class: 'muted' }, 'لا نتائج مطابقة'));
+  };
+  const testSw = data.test_attempts > 0 ? h('label', { class: 'switch' }, h('input', { type: 'checkbox', onchange: e => { inc = e.target.checked; reload().catch(x => toast(errMsg(x), 'err')); } }), h('span', null, `تضمين المحاولات التجريبية (${data.test_attempts})`)) : null;
+  body(h('div', { class: 'card' }, h('div', { class: 'row sp' }, h('h3', { style: { margin: 0 } }, '📊 تقرير الأسئلة'), h('div', { class: 'row' },
+      h('select', { class: 'input', style: { width: 'auto', minHeight: '40px', padding: '4px 10px' }, onchange: e => { sortBy = e.target.value; drawQ(); } }, Object.entries(SORTS).map(([k, [l]]) => h('option', { value: k }, l))),
+      btnAct('تحديث', 'sm ghost', wrapFail(reload)),
+      btnAct('تصدير Excel', 'sm ghost', wrapFail(() => saveXlsx('تقرير-الأسئلة.xlsx', 'تقرير الأسئلة', ['السؤال', 'المجموعة', 'ظهر لـ', 'صحيحة', 'خاطئة', 'انتهى الوقت', 'نسبة الخطأ %', 'متوسط الزمن (ث)', 'توزيع الاختيارات'],
+        [...data.rows].sort(SORTS[sortBy][1]).map(r => [r.text, r.set_name || '', r.shown, r.correct, r.wrong, r.timeout, r.error_pct, r.avg_ms == null ? '' : +(r.avg_ms / 1000).toFixed(1),
+          r.options.map(o => `${o.correct ? '✓ ' : ''}${o.text}: ${o.count}`).join(' | ')]))))), testSw),
+      sum, h('p', { class: 'hint' }, 'اضغط على أي سؤال لترى كم اختار كل خيار. السؤال الذي يتصدّر الجدول هو الأصعب على المعتمرين.'), box),
+    h('div', { class: 'card' }, h('h3', null, '👤 إجابات معتمر'), h('p', { class: 'hint' }, 'ابحث بالاسم أو الجوال لتطلع على إجابات أي معتمر سؤالاً بسؤال. (يمكنك أيضاً الضغط على «إجاباته» من تبويبَي المشتركون والنتائج.)'),
+      h('input', { class: 'input mb', placeholder: 'بحث بالاسم أو الجوال', oninput: e => { q.v = e.target.value.trim(); drawWho(); } }), who));
+  drawQ(); drawWho();
+  adminTimers.push(setInterval(() => { if (location.hash === '#/admin/reports' && !document.hidden) reload().catch(() => {}); }, 20000));
 }
 
 function winnersChooser(rows) {
@@ -2268,7 +2390,7 @@ async function bootReview(token) {
 /* =====================================================================
    التوجيه والإقلاع
    ===================================================================== */
-const ADMIN_VIEWS = { home: viewHome, questions: viewQuestions, participants: viewParticipants, buses: viewBuses, results: viewResults, settings: viewSettings };
+const ADMIN_VIEWS = { home: viewHome, questions: viewQuestions, participants: viewParticipants, buses: viewBuses, results: viewResults, reports: viewReports, settings: viewSettings };
 
 let firstRoute = true;
 async function route() {
