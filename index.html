@@ -613,7 +613,7 @@ function createLocalBackend(opts = {}) {
     const d = {
       settings: { campaign_name: 'حملة الخلف', logo_data: null, logo_version: 0, primary_color: '#2b7a70', status: 'draft', results_published: false,
         starts_at: null, ends_at: null, closed_at: null, self_register: true, show_score: true, leaderboard_size: 10,
-        base_points: 100, speed_bonus: 50, default_seconds: 20, questions_per_attempt: null, test_mode: false, live_board: true, allow_bus_change: true,
+        base_points: 100, speed_bonus: 50, default_seconds: 20, questions_per_attempt: null, test_mode: false, live_board: true, allow_bus_change: true, voice_mode: 'optional',
         trip_name: null, question_set_ids: [1], review_enabled: false, review_token: uid().replace(/-/g, '').slice(0, 32) },
       buses: [{ id: 1, name: '1' }, { id: 2, name: '2' }], nextBus: 3, participants: [], questions: [], attempts: [],
       sets: [{ id: 1, name: 'المجموعة الأولى' }], nextSet: 2, trips: [],
@@ -641,7 +641,7 @@ function createLocalBackend(opts = {}) {
     const b = opts.brand || {};
     const d = {
       settings: { campaign_name: b.campaign_name || 'حملة الخلف', logo_data: b.logo || null, logo_version: b.logo_version || 0, primary_color: b.primary_color || '#2b7a70', status: 'open', results_published: false,
-        starts_at: null, ends_at: null, closed_at: null, self_register: false, show_score: true, leaderboard_size: 8, live_board: true, allow_bus_change: true,
+        starts_at: null, ends_at: null, closed_at: null, self_register: false, show_score: true, leaderboard_size: 8, live_board: true, allow_bus_change: true, voice_mode: b.voice_mode || 'optional',
         base_points: 100, speed_bonus: 50, default_seconds: 15, questions_per_attempt: null, test_mode: false, trip_name: 'وضع التجربة', question_set_ids: [1], review_enabled: false, review_token: 'x' },
       buses: [{ id: 1, name: '1' }, { id: 2, name: '2' }, { id: 3, name: '3' }], nextBus: 4, participants: [], questions: [], attempts: [], sets: [{ id: 1, name: 'تجربة' }], nextSet: 2, trips: [],
     };
@@ -764,7 +764,7 @@ function createLocalBackend(opts = {}) {
       const nat = n => /^\d{1,9}$/.test(n.trim()) ? [0, +n] : [1, 0];
       return { ok: true, server_now: iso(Date.now()), campaign_name: s.campaign_name, trip_name: s.trip_name, primary_color: s.primary_color, logo_version: s.logo_version,
         has_logo: !!s.logo_data, logo: s.logo_data, state: state(), test_mode: s.test_mode, starts_at: iso(s.starts_at), ends_at: iso(s.ends_at),
-        self_register: s.self_register, show_score: s.show_score, leaderboard_size: s.leaderboard_size, live_board: s.live_board !== false,
+        self_register: s.self_register, show_score: s.show_score, leaderboard_size: s.leaderboard_size, live_board: s.live_board !== false, voice_mode: s.voice_mode || 'optional',
         buses: [...db.buses].sort((a, b) => nat(a.name)[0] - nat(b.name)[0] || nat(a.name)[1] - nat(b.name)[1] || a.name.localeCompare(b.name)) };
     },
     lookup_participant({ p_phone }) { const ph = normalizePhone(p_phone); return ph ? lookup(ph) : err('invalid_phone', PHONE_HELP); },
@@ -814,7 +814,7 @@ function createLocalBackend(opts = {}) {
     get_question_audio({ p_phone, p_token, p_idx }) {
       const a = authAtt(p_phone, p_token); if (!a) return BAD; advance(a);
       db.audio_fetches = (db.audio_fetches || 0) + 1;            // عدّاد للاختبار فقط (الوضع التجريبي المحلي)
-      if (a.finished_at || p_idx !== a.cur_idx) return { ok: true, found: false };
+      if (a.finished_at || p_idx !== a.cur_idx || S().voice_mode === 'off') return { ok: true, found: false };
       const Q = db.questions.find(x => x.id === a.qs[a.cur_idx].question_id), qs = a.qs[a.cur_idx];
       const options = a.opts[qs.question_id].map(o => ({ token: o.token, data: Q.options.find(x => x.id === o.option_id)?.audio?.data })).filter(o => o.data);
       return Q.audio || options.length ? { ok: true, found: true, mime: 'audio/mpeg', data: Q.audio?.data ?? null, options } : { ok: true, found: false };
@@ -913,7 +913,8 @@ function createLocalBackend(opts = {}) {
         s.question_set_ids = ids;
       }
       if ('trip_name' in p) s.trip_name = String(p.trip_name ?? '').trim().slice(0, 80) || null;
-      for (const k of ['campaign_name', 'primary_color', 'self_register', 'show_score', 'leaderboard_size', 'live_board', 'allow_bus_change', 'base_points', 'speed_bonus', 'default_seconds', 'test_mode'])
+      if ('voice_mode' in p && !['off', 'optional', 'on'].includes(p.voice_mode)) fail('خيار القراءة الصوتية غير صالح');
+      for (const k of ['campaign_name', 'primary_color', 'self_register', 'show_score', 'leaderboard_size', 'live_board', 'allow_bus_change', 'voice_mode', 'base_points', 'speed_bonus', 'default_seconds', 'test_mode'])
         if (k in p) s[k] = k === 'campaign_name' ? String(p[k]).trim() : p[k];
       if ('questions_per_attempt' in p) s.questions_per_attempt = p.questions_per_attempt ? +p.questions_per_attempt : null;
       if ('logo_data' in p) { s.logo_data = p.logo_data || null; s.logo_version++; }
@@ -1231,7 +1232,11 @@ const VOICE = (() => {
   const A = typeof Audio !== 'undefined' ? new Audio() : null;           // عنصر صوت واحد يُفتح بنقرة المشترك ثم يُعاد استخدامه (شرط آيفون)
   const ok = tts || !!A, SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=';
   const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس'];
-  let on = store.get(KEY, false) === true, warned = false, run = 0, unlocked = false;
+  // إعداد المشرف: off مغلقة (لا تظهر للمعتمر) | optional يقرّر المعتمر (مغلقة افتراضياً) | on تعمل تلقائياً ويستطيع إيقافها
+  // وإن اختار المعتمر بنفسه على جهازه (تشغيل أو إيقاف) فاختياره هو المعتمد
+  const mode = () => (typeof CFG !== 'undefined' && CFG && CFG.voice_mode) || 'optional';
+  let pref = store.get(KEY, null), warned = false, run = 0, unlocked = false;
+  const isOn = () => ok && mode() !== 'off' && (typeof pref === 'boolean' ? pref : mode() === 'on');
   const voices = () => { try { return speechSynthesis.getVoices() || []; } catch { return []; } };
   const arVoice = () => voices().find(v => /^ar[-_]SA/i.test(v.lang)) || voices().find(v => /^ar/i.test(v.lang)) || null;
   const utter = (text) => { const u = new SpeechSynthesisUtterance(text); u.lang = 'ar-SA'; const v = arVoice(); if (v) u.voice = v; u.rate = .95; return u; };
@@ -1240,7 +1245,7 @@ const VOICE = (() => {
     if (!A || unlocked) return; unlocked = true;
     try { A.src = SILENT; const p = A.play(); p?.then?.(() => { if (A.src === SILENT) A.pause(); }).catch?.(e => { if (e?.name !== 'AbortError') unlocked = false; }); } catch { unlocked = false; }
   };
-  if (typeof document !== 'undefined') ['pointerdown', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (on) unlock(); }, { passive: true }));
+  if (typeof document !== 'undefined') ['pointerdown', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (isOn()) unlock(); }, { passive: true }));
   // تسجيلات المشرف للسؤال الحالي (السؤال + اختياراته بحسب رموز هذا المعتمر): تُجلب مرة واحدة وتُحفظ لإعادة القراءة،
   // ولا تُجلب أصلاً إن لم يفعّل المشترك القراءة
   const hasClips = q => !!(q.has_audio || (q.options || []).some(o => o.has_audio));
@@ -1285,9 +1290,10 @@ const VOICE = (() => {
     playQueue(items, id);
   }
   return {
-    supported: ok,
-    get on() { return ok && on; },
-    set(v) { on = !!v; store.set(KEY, on); if (on) unlock(); else this.stop(); },
+    get supported() { return ok && mode() !== 'off'; },
+    get mode() { return mode(); },
+    get on() { return isOn(); },
+    set(v) { pref = !!v; store.set(KEY, pref); if (pref) unlock(); else this.stop(); },
     hasClips,
     stop() {
       run++; try { document.querySelectorAll('.opt.reading').forEach(e => e.classList.remove('reading')); } catch { /* */ }
@@ -1295,13 +1301,13 @@ const VOICE = (() => {
       if (tts) try { speechSynthesis.cancel(); } catch { /* */ }
     },
     // تُستدعى من نقرة المشترك ليسمح المتصفح (خاصة آيفون) بالقراءة التلقائية لاحقاً
-    prime() { if (on) { unlock(); if (tts) try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* */ } } },
+    prime() { if (isOn()) { unlock(); if (tts) try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* */ } } },
     say(text) { if (!tts) return; try { speechSynthesis.cancel(); speechSynthesis.speak(utter(text)); } catch { /* */ } },
-    prefetch(q) { if (on && A && hasClips(q)) clip(q); },
+    prefetch(q) { if (isOn() && A && hasClips(q)) clip(q); },
     release(q) { const c = q._clip; q._clip = undefined; c?.then?.(k => { if (k) [k.q, ...Object.values(k.opts)].forEach(u => { if (u) try { URL.revokeObjectURL(u); } catch { /* */ } }); }); },
     // السؤال: بصوت المشرف إن وُجد له تسجيل، وإلا نص السؤال وخياراته بصوت الجهاز
     question(q) {
-      if (!ok || !on) return; const id = ++run;
+      if (!isOn()) return; const id = ++run;
       if (A) { try { A.onended = null; A.onerror = null; A.pause(); } catch { /* */ } }
       try { if (tts) speechSynthesis.cancel(); } catch { /* */ }
       if (hasClips(q) && A) { recorded(q, id); return; }
@@ -1418,7 +1424,8 @@ function showConfirm(info, justRegistered = false) {
   let action;
   const voiceRow = VOICE.supported ? h('label', { class: 'switch', style: { margin: '6px 0 12px' } },
     h('input', { type: 'checkbox', checked: VOICE.on, onchange: e => { VOICE.set(e.target.checked); if (VOICE.on) { VOICE.check(); VOICE.say('تم تفعيل القراءة الصوتية'); } } }),
-    h('span', null, '🔊 قراءة الأسئلة بالصوت', h('div', { class: 'hint' }, 'يُسمَع السؤال بصوت عالٍ (بصوت المشرف إن وُجد تسجيل للسؤال، وإلا بصوت جهازك). العدّاد لا يتوقف أثناء القراءة، ويمكنك تشغيلها أو إيقافها في أي وقت.'))) : null;
+    h('span', null, '🔊 قراءة الأسئلة بالصوت', h('div', { class: 'hint' }, (VOICE.mode === 'on' ? 'فعّلها مشرف الحملة لهذه المسابقة، ويمكنك إيقافها هنا إن أردت. ' : '') + 'يُسمَع السؤال بصوت عالٍ (بصوت المشرف إن وُجد تسجيل للسؤال، وإلا بصوت جهازك). العدّاد لا يتوقف أثناء القراءة، ويمكنك تشغيلها أو إيقافها في أي وقت.'))) : null;
+  if (voiceRow && VOICE.on) VOICE.check();
   const begin = () => wrapFail(async () => { VOICE.prime(); await startQuiz(); });
   if (info.attempt === 'finished') action = [alertEl('ok', 'لقد شاركت في المسابقة مسبقاً. شكراً لك!'), btnAct('عرض حالة مشاركتي', '', wrapFail(showFinishedStatus))];
   else if (info.attempt === 'in_progress') action = [alertEl('warn', 'لديك مشاركة قيد التنفيذ.'), rules, voiceRow, btnAct('تابع المسابقة', 'gold block', begin())];
@@ -1634,7 +1641,7 @@ const PRACTICE_PHONE = '0500000000';
 function enterPractice() {
   if (!PRACTICE) {
     realBackend = backend; PRACTICE = true;
-    practiceBrand = { campaign_name: CFG.campaign_name, primary_color: CFG.primary_color, logo: CFG.has_logo ? CFG.logo : null, logo_version: CFG.logo_version };
+    practiceBrand = { campaign_name: CFG.campaign_name, primary_color: CFG.primary_color, logo: CFG.has_logo ? CFG.logo : null, logo_version: CFG.logo_version, voice_mode: CFG.voice_mode };
   } else backend.stop?.();
   backend = createLocalBackend({ practice: true, brand: practiceBrand });
   SESS = 'kq_p_session'; PEND = 'kq_p_pending'; store.del(SESS); store.del(PEND);
@@ -1654,7 +1661,7 @@ function showPracticeHome() {
       h('p', { class: 'muted' }, 'جرّب المسابقة قبل انطلاقها لتعرف طريقتها وتشارك بحماس بإذن الله')),
     h('div', { class: 'card' }, h('h3', null, 'ستجرّب كل ما في المسابقة'), h('ul', { class: 'feat' },
       h('li', null, '⏱ لكل سؤال وقت محدد ثم ينتقل تلقائياً للتالي'), h('li', null, '⚡ نقاط للإجابة الصحيحة مع مكافأة للسرعة'),
-      h('li', null, '🔊 قراءة السؤال بالصوت (اختيارية، تشغّلها وتوقفها)'), h('li', null, '🚌 تعديل رقم الباص إن انتقلت لباص آخر'), h('li', null, '🏆 ترتيب مباشر يتغيّر أمامك بعد إنهاء أسئلتك'))),
+      VOICE.mode === 'off' ? null : h('li', null, VOICE.mode === 'on' ? '🔊 قراءة السؤال بالصوت تلقائياً (وتستطيع إيقافها)' : '🔊 قراءة السؤال بالصوت (اختيارية، تشغّلها وتوقفها)'), h('li', null, '🚌 تعديل رقم الباص إن انتقلت لباص آخر'), h('li', null, '🏆 ترتيب مباشر يتغيّر أمامك بعد إنهاء أسئلتك'))),
     alertEl('info', 'الأسئلة هنا تجريبية وعامة، وليست أسئلة المسابقة. لن تُسجَّل نتيجتك في أي مكان، ويمكنك التجربة أكثر من مرة.'),
     go, h('a', { class: 'btn ghost block mt', href: '#/' }, 'الذهاب إلى المسابقة الحقيقية'));
 }
@@ -1831,6 +1838,16 @@ async function viewSettings() {
   let logoChanged = false;
   const val = (id, v, props = {}) => h('input', { class: 'input', id, value: v ?? '', ...props });
   const sw = (id, label, on, hint) => h('label', { class: 'switch' }, h('input', { type: 'checkbox', id, checked: !!on }), h('span', null, label, hint ? h('div', { class: 'hint' }, hint) : null));
+  const VOICE_OPTS = [['off', '🔇 مغلقة', 'لا يظهر للمعتمرين أي خيار للقراءة الصوتية ولا يُجلب أي تسجيل، فتسير المسابقة بالنص فقط.'],
+    ['optional', '🔊 اختيارية', 'يظهر للمعتمر مفتاح «قراءة الأسئلة بالصوت» وهو مغلق افتراضياً، ويقرّر بنفسه.'],
+    ['on', '🔊 تلقائية', 'تبدأ القراءة (بصوتك إن سجّلتَ، وإلا بصوت الجهاز) مع أول سؤال لكل المعتمرين، ويستطيع كل معتمر إيقافها بنفسه.']];
+  const voiceField = cur => {
+    const note = h('div', { class: 'hint' }, VOICE_OPTS.find(o => o[0] === cur)[2]);
+    return h('div', { class: 'field mt' }, h('label', null, '🎙️ القراءة الصوتية للأسئلة'),
+      h('div', { class: 'seg' }, VOICE_OPTS.map(([v, l, d]) => h('label', null,
+        h('input', { type: 'radio', name: 'voice_mode', value: v, checked: v === cur, onchange: () => { note.textContent = d; } }), h('span', null, l)))),
+      note, h('p', { class: 'hint' }, 'غيّرها قبل انطلاق المسابقة أو في أي وقت، ويسري التغيير على من يفتح الصفحة بعده. تسجيلاتك تبقى محفوظة حتى لو أغلقتها.'));
+  };
   const preview = h('img', { src: logo || 'logo.png', style: { width: '84px', height: '84px', objectFit: 'contain', background: '#fff', border: '1px solid var(--line)', borderRadius: '14px', padding: '4px' } });
   const file = h('input', { type: 'file', accept: 'image/*', class: 'hide', onchange: wrapFail(async () => {
     if (!file.files[0]) return; logo = await compressLogo(file.files[0]); logoChanged = true; preview.src = logo; toast(`تم ضغط الشعار (${Math.round(logo.length * .75 / 1024)}KB)`, 'ok');
@@ -1842,7 +1859,7 @@ async function viewSettings() {
     const p = {
       campaign_name: g('campaign_name').value, primary_color: color.value,
       starts_at: fromLocalInput(g('starts_at').value), ends_at: fromLocalInput(g('ends_at').value),
-      self_register: g('self_register').checked, show_score: g('show_score').checked, live_board: g('live_board').checked, allow_bus_change: g('allow_bus_change').checked, trip_name: g('trip_name').value,
+      self_register: g('self_register').checked, show_score: g('show_score').checked, live_board: g('live_board').checked, allow_bus_change: g('allow_bus_change').checked, voice_mode: ($$('input[name=voice_mode]').find(x => x.checked) || {}).value || 'optional', trip_name: g('trip_name').value,
       leaderboard_size: +g('leaderboard_size').value || 10, base_points: +g('base_points').value || 0, speed_bonus: +g('speed_bonus').value || 0,
       default_seconds: +g('default_seconds').value || 20, questions_per_attempt: g('questions_per_attempt').value ? +g('questions_per_attempt').value : null,
       test_mode: g('test_mode').checked,
@@ -1889,6 +1906,7 @@ async function viewSettings() {
       sw('show_score', 'إظهار النقاط للمشترك بعد إنهائه', s.show_score, 'الأسئلة والإجابات لا تُعرض للمشارك أبداً (لا صح ولا خطأ).'),
       sw('live_board', '🏆 الترتيب المباشر أثناء المسابقة', s.live_board !== false, 'بعد أن ينهي المشترك أسئلته يرى المتصدرين وترتيبه، ويتحدّث تلقائياً حتى انتهاء المسابقة. لا يظهر لمن لم ينهِ أسئلته. أوقفه لإخفاء الترتيب إلى حين إعلان النتائج.'),
       sw('allow_bus_change', '🚌 السماح للمشترك بتعديل رقم باصه بنفسه', s.allow_bus_change !== false, 'يعدّل حتى 3 مرات وقبل انتهاء المسابقة فقط، ويظهر عدد التعديلات في قائمة المشتركين.'),
+      voiceField(s.voice_mode || 'optional'),
       h('div', { class: 'field mt' }, h('label', null, 'عدد المتصدرين المعروضين'), val('leaderboard_size', s.leaderboard_size, { type: 'number', min: 3, max: 100 }))),
     h('div', { class: 'card' }, h('h3', null, 'النقاط والوقت'), h('div', { class: 'row' },
       [['base_points', 'نقاط الإجابة الصحيحة', s.base_points], ['speed_bonus', 'أقصى مكافأة سرعة', s.speed_bonus], ['default_seconds', 'وقت السؤال (ثانية)', s.default_seconds]]
@@ -2096,7 +2114,7 @@ async function viewQuestions() {
     const act = list.filter(q => q.active).length;
     cnt.textContent = cur === 'all' ? `${list.length} سؤال (${act} مفعّل)` : `${f.length} سؤال في «${setOf(cur)?.name}»`;
     const nOpt = f.reduce((n, q) => n + q.options.length, 0), nOptAud = f.reduce((n, q) => n + q.options.filter(o => o.audio).length, 0);
-    audCnt.textContent = `🎙️ بصوتك: ${f.filter(q => q.audio).length} من ${f.length}` + (nOptAud ? ` · اختيارات: ${nOptAud} من ${nOpt}` : '');
+    audCnt.textContent = `🎙️ بصوتك: ${f.filter(q => q.audio).length} من ${f.length}` + (nOptAud ? ` · اختيارات: ${nOptAud} من ${nOpt}` : '') + (CFG?.voice_mode === 'off' ? ' · 🔇 القراءة الصوتية مغلقة من الإعدادات' : '');
   };
   const reload = async () => { [list, sets] = await Promise.all([rpc('admin_list_questions'), rpc('admin_list_sets')]); if (cur !== 'all' && !setOf(cur)) cur = 'all'; [...sel].forEach(id => { if (!list.some(q => q.id === id)) sel.delete(id); }); draw(); };
 
