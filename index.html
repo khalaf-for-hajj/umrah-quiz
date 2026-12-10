@@ -103,6 +103,7 @@ textarea.input{min-height:90px;resize:vertical}
 .opt{display:flex;align-items:center;gap:12px;width:100%;text-align:right;min-height:60px;padding:14px 16px;border:2px solid var(--line);background:#fff;border-radius:14px;font-size:1.15rem;font-weight:500;cursor:pointer;transition:transform .08s,border .15s,background .15s}
 .opt:active{transform:scale(.98)} .opt .k{flex:none;width:34px;height:34px;border-radius:50%;background:var(--p-l);color:var(--p-d);display:grid;place-items:center;font-weight:800;font-size:.95rem}
 .opt.sel{border-color:var(--p);background:var(--p-l)} .opt.sel .k{background:var(--p);color:#fff}
+.opt.reading{border-color:var(--gold);background:var(--gold-l);box-shadow:0 0 0 4px rgba(200,168,80,.35)}
 .opt.ok{border-color:var(--ok);background:var(--ok-l)} .opt.ok .k{background:var(--ok);color:#fff}
 .opt.bad{border-color:var(--bad);background:var(--bad-l)} .opt.bad .k{background:var(--bad);color:#fff}
 .opts.locked .opt{pointer-events:none} .opts.locked .opt:not(.sel):not(.ok):not(.bad){opacity:.55}
@@ -445,10 +446,10 @@ const AUD = {
     catch { throw new Error('تعذّر قراءة هذا الصوت. جرّب تسجيلاً جديداً أو ملف mp3 أو m4a أو wav'); }
     finally { try { ctx.close?.(); } catch { /* */ } }
   },
-  async toMp3(arrayBuffer) {
+  async toMp3(arrayBuffer, maxSec = this.MAX_SEC) {
     const src = await this.decode(arrayBuffer);
     if (src.duration < .6) throw new Error('التسجيل قصير جداً');
-    if (src.duration > this.MAX_SEC + 1) throw new Error(`التسجيل أطول من ${this.MAX_SEC} ثانية. اختصره أو قسّمه`);
+    if (src.duration > maxSec + 1) throw new Error(`التسجيل أطول من ${maxSec} ثانية. اختصره أو قسّمه`);
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     const off = new OAC(1, Math.max(1, Math.ceil(src.duration * this.RATE)), this.RATE), node = off.createBufferSource();
     node.buffer = src; node.connect(off.destination); node.start();
@@ -706,7 +707,7 @@ function createLocalBackend(opts = {}) {
     const q = a.qs[a.cur_idx], Q = db.questions.find(x => x.id === q.question_id), now = Date.now();
     return { idx: q.idx, total: a.total_questions, text: Q.text, category: Q.category, seconds: q.seconds, has_audio: !!Q.audio,
       starts_in_ms: Math.max(0, q.shown_at - now), remaining_ms: Math.max(0, q.shown_at + q.seconds * 1000 - now),
-      options: a.opts[q.question_id].map(o => ({ token: o.token, text: Q.options.find(x => x.id === o.option_id)?.text })) };
+      options: a.opts[q.question_id].map(o => { const op = Q.options.find(x => x.id === o.option_id); return { token: o.token, text: op?.text, has_audio: !!op?.audio }; }) };
   }
   const summary = a => ({ total_questions: a.total_questions, show_score: S().show_score, points: S().show_score ? a.total_points : null });
   const hasReal = qid => db.attempts.some(a => !a.is_test && a.qs.some(q => q.question_id === qid));
@@ -751,7 +752,8 @@ function createLocalBackend(opts = {}) {
     Object.assign(Q, { text, category: cat, explanation: cleanName(p.explanation) || null,
       points: p.points === '' || p.points == null ? null : +p.points, seconds: p.seconds === '' || p.seconds == null ? null : +p.seconds });
     if (p.active != null) Q.active = !!p.active;
-    const old = Q.options || []; Q.options = opts.map(o => ({ id: o.id && old.some(x => x.id === o.id) ? o.id : uid(), text: cleanName(o.text) }));
+    const old = Q.options || [];
+    Q.options = opts.map(o => { const prev = o.id && old.find(x => x.id === o.id); return { id: prev ? o.id : uid(), text: cleanName(o.text), ...(prev && prev.audio ? { audio: prev.audio } : {}) }; });
     Q.correct_option_id = Q.options[ci].id; return Q;
   }
 
@@ -813,8 +815,9 @@ function createLocalBackend(opts = {}) {
       const a = authAtt(p_phone, p_token); if (!a) return BAD; advance(a);
       db.audio_fetches = (db.audio_fetches || 0) + 1;            // عدّاد للاختبار فقط (الوضع التجريبي المحلي)
       if (a.finished_at || p_idx !== a.cur_idx) return { ok: true, found: false };
-      const Q = db.questions.find(x => x.id === a.qs[a.cur_idx].question_id);
-      return Q?.audio ? { ok: true, found: true, mime: Q.audio.mime, data: Q.audio.data } : { ok: true, found: false };
+      const Q = db.questions.find(x => x.id === a.qs[a.cur_idx].question_id), qs = a.qs[a.cur_idx];
+      const options = a.opts[qs.question_id].map(o => ({ token: o.token, data: Q.options.find(x => x.id === o.option_id)?.audio?.data })).filter(o => o.data);
+      return Q.audio || options.length ? { ok: true, found: true, mime: 'audio/mpeg', data: Q.audio?.data ?? null, options } : { ok: true, found: false };
     },
     submit_answer({ p_phone, p_token, p_idx, p_option }) {
       const a = authAtt(p_phone, p_token); if (!a) return BAD; advance(a);
@@ -949,7 +952,7 @@ function createLocalBackend(opts = {}) {
     admin_save_question({ p }) { const Q = saveQuestion(p); return { ok: true, id: Q.id, has_attempts: hasReal(Q.id) }; },
     admin_list_questions() {
       return db.questions.map(Q => ({ id: Q.id, set_id: Q.set_id, text: Q.text, category: Q.category, explanation: Q.explanation, points: Q.points, seconds: Q.seconds, active: Q.active,
-        correct_option_id: Q.correct_option_id, has_attempts: hasReal(Q.id), options: Q.options.map(o => ({ id: o.id, text: o.text })),
+        correct_option_id: Q.correct_option_id, has_attempts: hasReal(Q.id), options: Q.options.map(o => ({ id: o.id, text: o.text, audio: o.audio ? { size_bytes: o.audio.size_bytes, duration_ms: o.audio.duration_ms, updated_at: o.audio.updated_at, stale: o.audio.text !== o.text } : null })),
         audio: Q.audio ? { size_bytes: Q.audio.size_bytes, duration_ms: Q.audio.duration_ms, updated_at: Q.audio.updated_at, stale: Q.audio.text !== Q.text } : null }));
     },
     admin_set_question_audio({ p_question_id, p_mime, p_data, p_duration_ms }) {
@@ -966,6 +969,20 @@ function createLocalBackend(opts = {}) {
       return Q?.audio ? { ok: true, found: true, mime: Q.audio.mime, data: Q.audio.data, duration_ms: Q.audio.duration_ms } : { ok: true, found: false };
     },
     admin_delete_question_audio({ p_question_id }) { const Q = db.questions.find(x => x.id === p_question_id); if (Q) delete Q.audio; return { ok: true }; },
+    admin_set_option_audio({ p_option_id, p_mime, p_data, p_duration_ms }) {
+      const O = db.questions.flatMap(q => q.options).find(x => x.id === p_option_id); if (!O) fail('الاختيار غير موجود');
+      if (p_mime !== 'audio/mpeg') fail('صيغة الصوت غير مدعومة');
+      if (!p_data || p_data.length < 200 || p_data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(p_data)) fail('ملف الصوت غير صالح');
+      const size = p_data.length / 4 * 3 - (p_data.length - p_data.replace(/=+$/, '').length);
+      if (size > 500000) fail('التسجيل كبير جداً');
+      O.audio = { mime: p_mime, data: p_data, size_bytes: size, duration_ms: p_duration_ms ?? 0, text: O.text, updated_at: new Date().toISOString() };
+      return { ok: true, size_bytes: size, duration_ms: p_duration_ms, stale: false };
+    },
+    admin_get_option_audio({ p_option_id }) {
+      const O = db.questions.flatMap(q => q.options).find(x => x.id === p_option_id);
+      return O?.audio ? { ok: true, found: true, mime: O.audio.mime, data: O.audio.data, duration_ms: O.audio.duration_ms } : { ok: true, found: false };
+    },
+    admin_delete_option_audio({ p_option_id }) { const O = db.questions.flatMap(q => q.options).find(x => x.id === p_option_id); if (O) delete O.audio; return { ok: true }; },
     admin_set_question_active({ p_id, p_active }) { const Q = db.questions.find(x => x.id === p_id); if (Q) Q.active = p_active; return { ok: true }; },
     admin_delete_question({ p_id }) {
       if (hasReal(p_id)) fail('لا يمكن حذف سؤال له إجابات مسجلة. عطّله بدلاً من حذفه');
@@ -1107,7 +1124,7 @@ function createLocalBackend(opts = {}) {
       db.questions.filter(q => p_ids.includes(q.id)).forEach(q => {
         if (p_copy) {
           if (db.questions.some(x => x.set_id === p_set_id && x.text.trim() === q.text.trim())) { skipped++; return; }
-          const options = q.options.map(o => ({ id: uid(), text: o.text }));
+          const options = q.options.map(o => ({ id: uid(), text: o.text, ...(o.audio ? { audio: o.audio } : {}) }));
           db.questions.push({ ...q, id: uid(), set_id: p_set_id, created_at: Date.now(), options, correct_option_id: options[q.options.findIndex(o => o.id === q.correct_option_id)].id }); done++;
         } else if (q.set_id !== p_set_id) { q.set_id = p_set_id; done++; }
       });
@@ -1224,50 +1241,70 @@ const VOICE = (() => {
     try { A.src = SILENT; const p = A.play(); p?.then?.(() => { if (A.src === SILENT) A.pause(); }).catch?.(e => { if (e?.name !== 'AbortError') unlocked = false; }); } catch { unlocked = false; }
   };
   if (typeof document !== 'undefined') ['pointerdown', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (on) unlock(); }, { passive: true }));
-  // تسجيل المشرف للسؤال الحالي: يُجلب مرة واحدة ويُحفظ لإعادة القراءة، ولا يُجلب أصلاً إن لم يفعّل المشترك القراءة
+  // تسجيلات المشرف للسؤال الحالي (السؤال + اختياراته بحسب رموز هذا المعتمر): تُجلب مرة واحدة وتُحفظ لإعادة القراءة،
+  // ولا تُجلب أصلاً إن لم يفعّل المشترك القراءة
+  const hasClips = q => !!(q.has_audio || (q.options || []).some(o => o.has_audio));
   const clip = q => q._clip ||= (async () => {
     const r = await rpc('get_question_audio', { p_phone: P.phone, p_token: P.token, p_idx: q.idx });
-    return r.ok && r.found ? b64Url(r.data, r.mime) : null;
+    if (!r.ok || !r.found) return null;
+    const opts = {}; (r.options || []).forEach(o => { opts[o.token] = b64Url(o.data, r.mime); });
+    return { q: r.data ? b64Url(r.data, r.mime) : null, opts };
   })().catch(() => { q._clip = null; return null; });
   const speakText = (q) => {
     if (!tts) return;
     try { speechSynthesis.cancel(); speechSynthesis.speak(utter(q.text)); q.options.forEach((o, i) => speechSynthesis.speak(utter(`الخيار ${ORD[i] || i + 1}: ${o.text}`))); } catch { /* */ }
   };
-  // بعد تسجيل المشرف (ترتيب الخيارات يختلف لكل معتمر فلا تُسجَّل) تُقرأ الخيارات بصوت الجهاز إن وُجد فيه صوت عربي
-  const speakOptions = (q) => {
-    if (!tts || !arVoice()) return;
-    try { q.options.forEach((o, i) => speechSynthesis.speak(utter(`الخيار ${ORD[i] || i + 1}: ${o.text}`))); } catch { /* */ }
-  };
+  const mark = token => { document.querySelectorAll('.opt.reading').forEach(e => e.classList.remove('reading')); if (token) [...document.querySelectorAll('.opt')].find(e => e.dataset.t === token)?.classList.add('reading'); };
+  // يشغّل العناصر بالتتابع: تسجيل المشرف إن وُجد وإلا صوت الجهاز، ويظلّل الاختيار الذي يُقرأ الآن
+  function playQueue(items, id) {
+    let i = 0;
+    const next = (ms = 0) => setTimeout(() => { if (id === run) step(); }, ms);
+    function step() {
+      const it = items[i++]; if (!it) return mark(null);
+      mark(it.token || null);
+      if (it.url) {
+        A.onended = () => { A.onended = A.onerror = null; next(450); };
+        A.onerror = () => { A.onended = A.onerror = null; if (it.alt) { items[--i] = { text: it.alt, token: it.token, force: true }; step(); } else next(); };
+        A.src = it.url;
+        const pr = A.play();
+        pr?.catch?.(e => { A.onended = A.onerror = null; if (id !== run) return; if (e?.name === 'NotAllowedError') { mark(null); toast('اضغط زر ↻ لسماع السؤال', 'err'); } else next(); });
+      } else if (it.text && tts && (it.force || arVoice())) {
+        let done = false, tm = 0; const fin = () => { if (done) return; done = true; clearTimeout(tm); next(250); };
+        try { const u = utter(it.text); u.onend = fin; u.onerror = fin; tm = setTimeout(fin, 3500 + it.text.length * 110); speechSynthesis.speak(u); } catch { fin(); }
+      } else step();
+    }
+    step();
+  }
   async function recorded(q, id) {
-    let url = null;
-    try { url = await clip(q); } catch { url = null; }
+    let pack = null;
+    try { pack = await clip(q); } catch { pack = null; }
     if (id !== run) return;                                   // انتقل المشترك لسؤال آخر أو أوقف القراءة
-    if (!url || !A) return speakText(q);                      // لا تسجيل أو تعذّر تحميله: صوت الجهاز
-    A.onended = () => { A.onended = null; if (id === run) speakOptions(q); };
-    A.onerror = () => { A.onerror = null; if (id === run) speakText(q); };
-    A.src = url;
-    try { await A.play(); } catch (e) { if (id === run && e?.name === 'NotAllowedError') toast('اضغط زر ↻ لسماع السؤال', 'err'); }
+    if (!pack || !A) return speakText(q);                     // لا تسجيل أو تعذّر تحميله: صوت الجهاز
+    const items = [pack.q ? { url: pack.q, alt: q.text } : { text: q.text, force: true }];
+    q.options.forEach((o, i) => { const u = pack.opts[o.token]; items.push(u ? { url: u, token: o.token, alt: o.text } : { text: `الخيار ${ORD[i] || i + 1}: ${o.text}`, token: o.token, force: !pack.q }); });
+    playQueue(items, id);
   }
   return {
     supported: ok,
     get on() { return ok && on; },
     set(v) { on = !!v; store.set(KEY, on); if (on) unlock(); else this.stop(); },
+    hasClips,
     stop() {
-      run++;
+      run++; try { document.querySelectorAll('.opt.reading').forEach(e => e.classList.remove('reading')); } catch { /* */ }
       if (A) { try { A.onended = null; A.onerror = null; A.pause(); } catch { /* */ } }
       if (tts) try { speechSynthesis.cancel(); } catch { /* */ }
     },
     // تُستدعى من نقرة المشترك ليسمح المتصفح (خاصة آيفون) بالقراءة التلقائية لاحقاً
     prime() { if (on) { unlock(); if (tts) try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* */ } } },
     say(text) { if (!tts) return; try { speechSynthesis.cancel(); speechSynthesis.speak(utter(text)); } catch { /* */ } },
-    prefetch(q) { if (on && q.has_audio && A) clip(q); },
-    release(q) { const c = q._clip; q._clip = undefined; c?.then?.(u => { if (u) try { URL.revokeObjectURL(u); } catch { /* */ } }); },
+    prefetch(q) { if (on && A && hasClips(q)) clip(q); },
+    release(q) { const c = q._clip; q._clip = undefined; c?.then?.(k => { if (k) [k.q, ...Object.values(k.opts)].forEach(u => { if (u) try { URL.revokeObjectURL(u); } catch { /* */ } }); }); },
     // السؤال: بصوت المشرف إن وُجد له تسجيل، وإلا نص السؤال وخياراته بصوت الجهاز
     question(q) {
       if (!ok || !on) return; const id = ++run;
       if (A) { try { A.onended = null; A.onerror = null; A.pause(); } catch { /* */ } }
       try { if (tts) speechSynthesis.cancel(); } catch { /* */ }
-      if (q.has_audio && A) { recorded(q, id); return; }
+      if (hasClips(q) && A) { recorded(q, id); return; }
       setTimeout(() => { if (id === run) speakText(q); }, 120);
     },
     // تنبيه لطيف إن لم يوجد صوت عربي (لا يمنع المحاولة)
@@ -1478,7 +1515,7 @@ function runQuestion(q, autoToken = null) {
   const vb = h('button', { class: 'vbtn', onclick: () => { VOICE.set(!VOICE.on); paintV(); if (VOICE.on) { VOICE.check(); if (shown && !locked) VOICE.question(q); } } });
   const vre = h('button', { class: 'vbtn round', title: 'إعادة قراءة السؤال', 'aria-label': 'إعادة قراءة السؤال', onclick: () => { if (shown && !locked) VOICE.question(q); } }, '↻');
   const vmark = h('span', { class: 'chip', title: 'هذا السؤال مسجَّل بصوت المشرف' }, '🎙️ بصوت المشرف');
-  function paintV() { vb.classList.toggle('on', VOICE.on); vb.textContent = VOICE.on ? '🔊 القراءة تعمل' : '🔇 قراءة صوتية'; vb.setAttribute('aria-pressed', String(VOICE.on)); vre.classList.toggle('hide', !VOICE.on); vmark.classList.toggle('hide', !(VOICE.on && q.has_audio)); }
+  function paintV() { vb.classList.toggle('on', VOICE.on); vb.textContent = VOICE.on ? '🔊 القراءة تعمل' : '🔇 قراءة صوتية'; vb.setAttribute('aria-pressed', String(VOICE.on)); vre.classList.toggle('hide', !VOICE.on); vmark.classList.toggle('hide', !(VOICE.on && VOICE.hasClips(q))); }
   paintV(); VOICE.prefetch(q);
   screen(net, h('div', { class: 'prog' }, h('span', null, `السؤال ${q.idx + 1} من ${q.total}`), h('div', { class: 'bar' }, h('i', { style: { width: (q.idx / q.total * 100) + '%' } }))), timerEl,
     h('div', { class: 'card' }, h('div', { class: 'qhead' }, h('div', { class: 'row', style: { gap: '6px' } }, h('span', { class: 'chip gold' }, CATS[q.category] || ''), vmark), VOICE.supported ? h('div', { class: 'vbtns' }, vre, vb) : null), h('div', { class: 'qtext' }, q.text), box));
@@ -2040,13 +2077,14 @@ async function viewQuestions() {
         h('input', { type: 'checkbox', class: 'pick', checked: sel.has(q.id), 'aria-label': 'تحديد السؤال', onchange: e => { e.target.checked ? sel.add(q.id) : sel.delete(q.id); drawBulk(); } }), h('div', { class: 'bold grow' }, q.text)),
         h('div', { class: 'row' }, cur === 'all' ? h('span', { class: 'chip gray' }, setOf(q.set_id)?.name ?? '—') : null, h('span', { class: 'chip gold' }, CATS[q.category]),
         q.audio ? h('span', { class: 'chip ' + (q.audio.stale ? 'bad' : 'ok'), title: q.audio.stale ? 'تغيّر نص السؤال بعد التسجيل' : 'يوجد تسجيل بصوتك' }, q.audio.stale ? '🎙️ تسجيل قديم' : '🎙️ بصوتك') : null,
+        q.options.some(o => o.audio) ? h('span', { class: 'chip ' + (q.options.some(o => o.audio?.stale) ? 'bad' : 'ok'), title: 'تسجيلات الاختيارات' }, `🎙️ الاختيارات ${q.options.filter(o => o.audio).length}/${q.options.length}` + (q.options.some(o => o.audio?.stale) ? ' (قديم)' : '')) : null,
         !q.active ? h('span', { class: 'chip gray' }, 'معطّل') : null, q.points != null ? h('span', { class: 'chip' }, q.points + ' نقطة') : null, q.seconds != null ? h('span', { class: 'chip gold' }, 'وقت خاص: ' + q.seconds + ' ث') : null)),
       h('ol', null, q.options.map(o => h('li', { class: o.id === q.correct_option_id ? 'right' : '' }, o.text, o.id === q.correct_option_id ? ' ✓' : ''))),
       q.explanation ? h('div', { class: 'hint' }, 'الشرح: ' + q.explanation) : null,
       h('div', { class: 'row mt' }, h('button', { class: 'btn sm', onclick: () => questionEditor(q) }, 'تعديل'),
         h('button', { class: 'btn sm ghost', onclick: () => questionEditor({ ...q, id: null, has_attempts: false, options: q.options.map(o => ({ id: null, text: o.text })), correct_option_id: null, _dupIdx: q.options.findIndex(o => o.id === q.correct_option_id), text: q.text }) }, 'نسخ'),
         h('button', { class: 'btn sm ghost', onclick: () => previewQuestion(q) }, 'معاينة'),
-        h('button', { class: 'btn sm ' + (q.audio ? 'gold' : 'ghost'), onclick: () => { const v = visible(); audioDialog(v.map(x => x.id), v.findIndex(x => x.id === q.id)); } }, q.audio ? '🎙️ الصوت' : '🎙️ تسجيل'),
+        h('button', { class: 'btn sm ' + (q.audio || q.options.some(o => o.audio) ? 'gold' : 'ghost'), onclick: () => { const v = visible(); audioDialog(v.map(x => x.id), v.findIndex(x => x.id === q.id), -1); } }, q.audio || q.options.some(o => o.audio) ? '🎙️ الصوت' : '🎙️ تسجيل'),
         btnAct(q.active ? 'تعطيل' : 'تفعيل', 'sm ghost', wrapFail(async () => { await rpc('admin_set_question_active', { p_id: q.id, p_active: !q.active }); q.active = !q.active; draw(); })),
         btnAct('حذف', 'sm danger', wrapFail(async () => {
           if (!(await confirmDlg({ title: 'حذف السؤال؟', text: q.text, ok: 'حذف', danger: true }))) return;
@@ -2057,7 +2095,8 @@ async function viewQuestions() {
       custom ? h('a', { href: '#', onclick: e => { e.preventDefault(); fcustom = !fcustom; draw(); } }, fcustom ? 'عرض كل الأسئلة' : 'عرض ذوات الوقت الخاص فقط') : null);
     const act = list.filter(q => q.active).length;
     cnt.textContent = cur === 'all' ? `${list.length} سؤال (${act} مفعّل)` : `${f.length} سؤال في «${setOf(cur)?.name}»`;
-    audCnt.textContent = `🎙️ بصوتك: ${f.filter(q => q.audio).length} من ${f.length}`;
+    const nOpt = f.reduce((n, q) => n + q.options.length, 0), nOptAud = f.reduce((n, q) => n + q.options.filter(o => o.audio).length, 0);
+    audCnt.textContent = `🎙️ بصوتك: ${f.filter(q => q.audio).length} من ${f.length}` + (nOptAud ? ` · اختيارات: ${nOptAud} من ${nOpt}` : '');
   };
   const reload = async () => { [list, sets] = await Promise.all([rpc('admin_list_questions'), rpc('admin_list_sets')]); if (cur !== 'all' && !setOf(cur)) cur = 'all'; [...sel].forEach(id => { if (!list.some(q => q.id === id)) sel.delete(id); }); draw(); };
 
@@ -2077,7 +2116,7 @@ async function viewQuestions() {
   }
 
   body(h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: () => questionEditor(null) }, '+ سؤال جديد'), h('button', { class: 'btn gold', onclick: () => importQuestions() }, 'استيراد'),
-    h('button', { class: 'btn ghost', onclick: () => { const v = visible(); if (!v.length) return toast('لا توجد أسئلة لتسجيلها', 'err'); const first = v.findIndex(x => !x.audio); audioDialog(v.map(x => x.id), first < 0 ? 0 : first); } }, '🎙️ تسجيل صوت الأسئلة'),
+    h('button', { class: 'btn ghost', onclick: () => { const v = visible(); if (!v.length) return toast('لا توجد أسئلة لتسجيلها', 'err'); let ps = 0, sl = -1; outer: for (let i = 0; i < v.length; i++) { if (!v[i].audio) { ps = i; sl = -1; break; } for (let j = 0; j < v[i].options.length; j++) if (!v[i].options[j].audio) { ps = i; sl = j; break outer; } } audioDialog(v.map(x => x.id), ps, sl); } }, '🎙️ تسجيل صوت الأسئلة والاختيارات'),
     btnAct('تصدير', 'ghost', wrapFail(async () => {
       await saveXlsx('أسئلة-المسابقة.xlsx', 'الأسئلة', ['السؤال', 'التصنيف', 'الاختيار 1', 'الاختيار 2', 'الاختيار 3', 'الاختيار 4', 'الاختيار 5', 'الاختيار 6', 'الإجابة الصحيحة', 'الشرح', 'النقاط', 'الوقت (ثانية)', 'الحالة', 'المجموعة'],
         visible().map(q => [q.text, CATS[q.category], ...[0, 1, 2, 3, 4, 5].map(i => q.options[i]?.text ?? ''), q.options.findIndex(o => o.id === q.correct_option_id) + 1, q.explanation ?? '', q.points ?? '', q.seconds ?? '', q.active ? 'مفعّل' : 'معطّل', setOf(q.set_id)?.name ?? '']));
@@ -2133,14 +2172,21 @@ async function viewQuestions() {
       h('button', { class: 'btn ghost block', onclick: () => m.close() }, 'إغلاق')]);
   }
 
-  /* ---- تسجيل صوت المشرف لكل سؤال (بالميكروفون أو برفع ملف) ---- */
-  function audioDialog(ids, startPos = 0) {
-    let pos = Math.max(0, startPos), rec = null, pend = null, st = 'idle', tick = 0, player = null, playUrl = null;
-    const head = h('div'), qbox = h('div'), stat = h('div', { style: { margin: '12px 0' } }), ctrl = h('div', { style: { margin: '12px 0' } }), prev = h('div'), nav = h('div'), out = h('div');
+  /* ---- تسجيل صوت المشرف: السؤال ثم كل اختيار (بالميكروفون أو برفع ملف) ---- */
+  function audioDialog(ids, startPos = 0, startSlot = -1) {
+    // slot = -1 ⇒ نص السؤال، و0..n-1 ⇒ الاختيارات بترتيبها في لوحتك (المعتمر يسمعها بترتيبه هو)
+    let pos = Math.max(0, startPos), slot = startSlot, rec = null, pend = null, st = 'idle', tick = 0, player = null, playUrl = null;
+    const head = h('div'), qbox = h('div'), strip = h('div', { class: 'row', style: { gap: '6px', margin: '8px 0' } }), stat = h('div', { style: { margin: '12px 0' } }),
+      ctrl = h('div', { style: { margin: '12px 0' } }), prev = h('div'), nav = h('div'), out = h('div');
     const meter = h('div', { class: 'meter' }, h('i')), clock = h('span', { class: 'num bold', style: { minWidth: '46px' } }, '0:00');
     const cq = () => list.find(x => x.id === ids[pos]);
+    const tg = () => { const q = cq(); if (slot < 0 || !q.options[slot]) { slot = -1; return { q, obj: q, text: q.text, kind: 'q', max: AUD.MAX_SEC }; } return { q, obj: q.options[slot], text: q.options[slot].text, kind: 'o', max: 30 }; };
+    const API = k => k === 'q' ? { set: 'admin_set_question_audio', get: 'admin_get_question_audio', del: 'admin_delete_question_audio', key: 'p_question_id' }
+      : { set: 'admin_set_option_audio', get: 'admin_get_option_audio', del: 'admin_delete_option_audio', key: 'p_option_id' };
+    const after = () => { const q = cq(); if (slot < q.options.length - 1) return [pos, slot + 1]; return pos < ids.length - 1 ? [pos + 1, -1] : null; };
+    const before = () => { if (slot >= 0) return [pos, slot - 1]; if (pos > 0) { const pq = list.find(x => x.id === ids[pos - 1]); return [pos - 1, pq.options.length - 1]; } return null; };
     const sz = b => b >= 1024 ? Math.round(b / 1024) + ' ك.ب' : b + ' بايت', secs = ms => Math.max(1, Math.round((ms || 0) / 1000)) + ' ث';
-    const err = e => { const m = errMsg(e); mount(out, alertEl('err', /admin_(set|get|delete)_question_audio/.test(m) ? 'شغّل ملف schema.sql كاملاً في Supabase أولاً لتفعيل التسجيل الصوتي، ثم أعد المحاولة.' : m)); };
+    const err = e => { const m = errMsg(e); mount(out, alertEl('err', /admin_(set|get|delete)_(question|option)_audio/.test(m) ? 'شغّل ملف schema.sql كاملاً في Supabase أولاً لتفعيل التسجيل الصوتي، ثم أعد المحاولة.' : m)); };
     const stopPlay = () => { try { player?.pause(); } catch { /* */ } player = null; if (playUrl) { URL.revokeObjectURL(playUrl); playUrl = null; } };
     const dropPend = () => { if (pend) { URL.revokeObjectURL(pend.url); pend = null; } };
     function closeAll() { clearInterval(tick); rec?.cancel(); rec = null; stopPlay(); dropPend(); m.close(); }
@@ -2148,7 +2194,7 @@ async function viewQuestions() {
     async function finishBuffer(ab) {
       st = 'processing'; paint(); out.replaceChildren();
       try {
-        const r = await AUD.toMp3(ab);
+        const r = await AUD.toMp3(ab, tg().max);
         dropPend(); pend = { url: URL.createObjectURL(r.blob), b64: await blobB64(r.blob), duration_ms: r.duration_ms, size: r.size };
       } catch (e) { err(e); }
       st = 'idle'; paint();
@@ -2160,9 +2206,10 @@ async function viewQuestions() {
       } catch (e) { rec = null; return err(e); }
       st = 'recording'; paint();
       clearInterval(tick);
+      const max = tg().max;
       tick = setInterval(() => {
         const sec = Math.floor(rec.ms / 1000); clock.textContent = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
-        if (sec >= AUD.MAX_SEC) stopRec();
+        if (sec >= max) stopRec();
       }, 250);
     }
     async function stopRec() {
@@ -2173,62 +2220,67 @@ async function viewQuestions() {
     async function pickAudio() {
       if (st !== 'idle') return;
       const f = await pickFile('audio/*,.mp3,.m4a,.wav,.ogg,.aac,.webm,.opus'); if (!f) return;
-      if (f.size > 30e6) return err(new Error('الملف كبير جداً. اختر ملفاً أقصر من دقيقة ونصف'));
+      if (f.size > 30e6) return err(new Error('الملف كبير جداً. اختر ملفاً أقصر'));
       try { await finishBuffer(await f.arrayBuffer()); } catch (e) { err(e); }
     }
     async function listen() {
-      stopPlay(); const q = cq();
-      try { const r = await rpc('admin_get_question_audio', { p_question_id: q.id }); if (!r.found) return toast('لا يوجد تسجيل', 'err'); playUrl = b64Url(r.data, r.mime); player = new Audio(playUrl); await player.play(); }
+      stopPlay(); const t = tg(), A = API(t.kind);
+      try { const r = await rpc(A.get, { [A.key]: t.obj.id }); if (!r.found) return toast('لا يوجد تسجيل', 'err'); playUrl = b64Url(r.data, r.mime); player = new Audio(playUrl); await player.play(); }
       catch (e) { err(e); }
     }
     async function save(goNext) {
-      const q = cq(); out.replaceChildren();
+      const t = tg(), A = API(t.kind); out.replaceChildren();
       try {
-        const r = await rpc('admin_set_question_audio', { p_question_id: q.id, p_mime: 'audio/mpeg', p_data: pend.b64, p_duration_ms: pend.duration_ms });
-        q.audio = { size_bytes: r.size_bytes, duration_ms: pend.duration_ms, updated_at: new Date().toISOString(), stale: false };
+        const r = await rpc(A.set, { [A.key]: t.obj.id, p_mime: 'audio/mpeg', p_data: pend.b64, p_duration_ms: pend.duration_ms });
+        t.obj.audio = { size_bytes: r.size_bytes, duration_ms: pend.duration_ms, updated_at: new Date().toISOString(), stale: false };
         dropPend(); draw(); toast('تم حفظ التسجيل', 'ok');
-        if (goNext && pos < ids.length - 1) { pos++; stopPlay(); out.replaceChildren(); } else if (goNext) toast('هذا آخر سؤال في القائمة 👏', 'ok');
+        if (goNext) { const n = after(); if (n) { [pos, slot] = n; stopPlay(); out.replaceChildren(); } else toast('هذا آخر جزء في القائمة 👏', 'ok'); }
         paint();
       } catch (e) { err(e); }
     }
     async function remove() {
-      const q = cq(); if (!(await confirmDlg({ title: 'حذف تسجيل هذا السؤال؟', text: 'سيعود السؤال لقراءة جهاز المعتمر بصوته الافتراضي.', ok: 'حذف', danger: true }))) return;
-      try { await rpc('admin_delete_question_audio', { p_question_id: q.id }); q.audio = null; stopPlay(); draw(); toast('حُذف التسجيل', 'ok'); paint(); } catch (e) { err(e); }
+      const t = tg(), A = API(t.kind);
+      if (!(await confirmDlg({ title: 'حذف هذا التسجيل؟', text: t.kind === 'q' ? 'سيعود السؤال لقراءة جهاز المعتمر بصوته الافتراضي.' : 'سيُقرأ هذا الاختيار بصوت جهاز المعتمر.', ok: 'حذف', danger: true }))) return;
+      try { await rpc(A.del, { [A.key]: t.obj.id }); t.obj.audio = null; stopPlay(); draw(); toast('حُذف التسجيل', 'ok'); paint(); } catch (e) { err(e); }
     }
-    async function go(n) {
-      if (n < 0 || n >= ids.length || st !== 'idle') return;
+    async function go(p, s2) {
+      if (st !== 'idle' || (p === pos && s2 === slot)) return;
       if (pend && !(await confirmDlg({ title: 'تجاهل التسجيل غير المحفوظ؟', text: 'لم تحفظ التسجيل الحالي بعد.', ok: 'تجاهل وانتقال' }))) return;
-      dropPend(); stopPlay(); out.replaceChildren(); pos = n; paint();
+      dropPend(); stopPlay(); out.replaceChildren(); pos = p; slot = s2; paint();
     }
 
     function paint() {
-      const q = cq(); if (!q) return;
-      mount(head, h('div', { class: 'row sp' }, h('h3', { style: { margin: 0 } }, '🎙️ صوت السؤال'), ids.length > 1 ? h('span', { class: 'chip' }, `${pos + 1} من ${ids.length}`) : null));
-      mount(qbox, h('div', { class: 'qtext-adm' }, q.text),
-        h('div', { class: 'hint' }, 'اقرأ نص السؤال فقط بوضوح وهدوء. لا تقرأ الخيارات ولا تذكر الإجابة الصحيحة: ترتيب الخيارات يختلف من معتمر لآخر، وتُقرأ خياراته بصوت جهازه بعد تسجيلك إن كان فيه صوت عربي.'));
-      mount(stat, q.audio
-        ? [h('div', { class: 'row' }, h('span', { class: 'chip ok' }, `✅ يوجد تسجيل (${secs(q.audio.duration_ms)} · ${sz(q.audio.size_bytes)})`),
+      const t = tg(), q = t.q, A = t.obj.audio, idle = st === 'idle', nx = after(), pv = before();
+      mount(head, h('div', { class: 'row sp' }, h('h3', { style: { margin: 0 } }, '🎙️ صوت السؤال واختياراته'), ids.length > 1 ? h('span', { class: 'chip' }, `السؤال ${pos + 1} من ${ids.length}`) : null));
+      mount(strip, [{ s: -1, label: 'السؤال', a: q.audio }, ...q.options.map((o, i) => ({ s: i, label: `الاختيار ${i + 1}`, a: o.audio }))]
+        .map(it => h('button', { class: 'btn sm ' + (it.s === slot ? '' : 'ghost'), disabled: !idle, onclick: () => go(pos, it.s) }, (it.a ? (it.a.stale ? '⚠️ ' : '✅ ') : '') + it.label)));
+      mount(qbox, t.kind === 'o' ? h('div', { class: 'hint' }, 'السؤال: ' + q.text) : null,
+        h('div', { class: 'qtext-adm' }, t.kind === 'o' ? `الاختيار ${slot + 1} من ${q.options.length}: ${t.text}` : t.text),
+        h('div', { class: 'hint' }, t.kind === 'q'
+          ? 'اقرأ نص السؤال فقط بوضوح وهدوء، ولا تذكر الإجابة الصحيحة. الخيارات تسجّلها بعده من الشريط أعلاه (الاختيار 1، 2…).'
+          : 'اقرأ نص الاختيار فقط، بلا «الأول» أو «أ» وبلا ما يدل على صحته؛ فترتيب الخيارات يختلف من معتمر لآخر ويسمعها كل معتمر بترتيبه. الاختيار الذي لا تسجّله يُقرأ بصوت جهاز المعتمر.'));
+      mount(stat, A
+        ? [h('div', { class: 'row' }, h('span', { class: 'chip ok' }, `✅ يوجد تسجيل (${secs(A.duration_ms)} · ${sz(A.size_bytes)})`),
             h('button', { class: 'btn sm ghost', onclick: listen }, '▶ استماع'), h('button', { class: 'btn sm danger', onclick: remove }, '🗑 حذف التسجيل')),
-          q.audio.stale ? alertEl('warn', '⚠️ تغيّر نص السؤال بعد هذا التسجيل. أعد التسجيل ليطابق النص الجديد.') : null]
-        : h('div', { class: 'row' }, h('span', { class: 'chip gray' }, 'لا يوجد تسجيل — سيقرأ جهاز المعتمر السؤال بصوته الافتراضي')));
-      const idle = st === 'idle';
+          A.stale ? alertEl('warn', t.kind === 'q' ? '⚠️ تغيّر نص السؤال بعد هذا التسجيل. أعد التسجيل ليطابق النص الجديد.' : '⚠️ تغيّر نص الاختيار بعد هذا التسجيل. أعد التسجيل ليطابق النص الجديد.') : null]
+        : h('div', { class: 'row' }, h('span', { class: 'chip gray' }, 'لا يوجد تسجيل — سيقرأه جهاز المعتمر بصوته الافتراضي')));
       mount(ctrl, st === 'recording'
         ? h('div', { class: 'recbox recording' }, h('div', { class: 'row' }, h('button', { class: 'recbtn stop', onclick: stopRec }, h('i', { class: 'recdot' }), 'إيقاف التسجيل'), clock, meter),
-            h('div', { class: 'hint' }, 'تكلّم الآن… يتوقف تلقائياً بعد ' + AUD.MAX_SEC + ' ثانية.'))
+            h('div', { class: 'hint' }, 'تكلّم الآن… يتوقف تلقائياً بعد ' + t.max + ' ثانية.'))
         : st === 'processing' ? h('div', { class: 'recbox center' }, h('div', { class: 'loading' }, 'جارٍ معالجة الصوت وضغطه…'))
-        : h('div', { class: 'row' }, h('button', { class: 'recbtn', disabled: !idle, onclick: startRec }, h('i', { class: 'recdot' }), pend || q.audio ? 'تسجيل جديد' : 'ابدأ التسجيل'),
+        : h('div', { class: 'row' }, h('button', { class: 'recbtn', disabled: !idle, onclick: startRec }, h('i', { class: 'recdot' }), pend || A ? 'تسجيل جديد' : 'ابدأ التسجيل'),
             h('button', { class: 'btn ghost', disabled: !idle, onclick: pickAudio }, '📁 رفع ملف صوتي')));
       mount(prev, pend ? h('div', { class: 'recbox' }, h('div', { class: 'small bold mb' }, `مراجعة قبل الحفظ (${secs(pend.duration_ms)} · ${sz(pend.size)})`),
         h('audio', { controls: true, src: pend.url, style: { width: '100%' } }),
         h('div', { class: 'row mt' }, btnAct('💾 حفظ', '', () => save(false)),
-          pos < ids.length - 1 ? btnAct('💾 حفظ والتالي ◀', 'gold', () => save(true)) : null,
+          nx ? btnAct('💾 حفظ والتالي ◀', 'gold', () => save(true)) : null,
           h('button', { class: 'btn ghost', onclick: () => { dropPend(); paint(); } }, 'تجاهل'))) : null);
       mount(nav, h('div', { class: 'row sp mt' }, h('div', { class: 'row' },
-        h('button', { class: 'btn sm ghost', disabled: pos === 0 || !idle, onclick: () => go(pos - 1) }, '▶ السابق'),
-        h('button', { class: 'btn sm ghost', disabled: pos >= ids.length - 1 || !idle, onclick: () => go(pos + 1) }, 'التالي ◀')),
+        h('button', { class: 'btn sm ghost', disabled: !pv || !idle, onclick: () => go(...pv) }, '▶ السابق'),
+        h('button', { class: 'btn sm ghost', disabled: !nx || !idle, onclick: () => go(...nx) }, 'التالي ◀')),
         h('button', { class: 'btn ghost', onclick: async () => { if (st !== 'idle' || (pend && !(await confirmDlg({ title: 'إغلاق دون حفظ؟', text: 'التسجيل الحالي لم يُحفظ بعد.', ok: 'إغلاق' })))) return; closeAll(); } }, 'إغلاق')));
     }
-    const m = modal([head, qbox, stat, ctrl, out, prev, nav], { big: true, dismiss: false });
+    const m = modal([head, strip, qbox, stat, ctrl, out, prev, nav], { big: true, dismiss: false });
     paint();
   }
 
