@@ -165,24 +165,61 @@ table.tbl{border-collapse:collapse;width:100%;font-size:.95rem;min-width:560px}
 .loading{display:grid;place-items:center;padding:50px 0;color:var(--muted)} .loading::before{content:"";width:34px;height:34px;border:4px solid var(--p-l);border-top-color:var(--p);border-radius:50%;animation:spin .8s linear infinite;margin-bottom:10px}
 
 /* ============ إعلان الفائزين (ملء الشاشة) ============ */
-.win{position:fixed;inset:0;z-index:150;overflow:auto;color:#fff;text-align:center;padding:20px 14px 40px;
-  background:radial-gradient(circle at 50% 0%,#2f8a7e 0%,var(--p-d) 55%,#10332e 100%)}
-.win::before{content:"";position:fixed;inset:0;opacity:.18;pointer-events:none;
-  background-image:linear-gradient(45deg,#fff 25%,transparent 25%),linear-gradient(-45deg,#fff 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#fff 75%),linear-gradient(-45deg,transparent 75%,#fff 75%);
-  background-size:44px 44px;background-position:0 0,0 22px,22px -22px,-22px 0}
-.win>*{position:relative}
-.win h1{font-size:2.4rem;color:var(--gold);margin:6px 0 2px} .win .cn{opacity:.9;margin-bottom:10px}
+.win{position:fixed;inset:0;z-index:150;overflow:auto;color:#fff;text-align:center;padding:20px 14px 96px;isolation:isolate;
+  --w1:#0d1b2a;--w2:#1d3b5c;--w3:#05090f;--wg:rgba(232,196,92,.6);
+  background:radial-gradient(ellipse at 50% -10%,var(--w2) 0%,var(--w1) 52%,var(--w3) 100%)}
+.win[data-bg=green]{--w1:#0e3b34;--w2:#2f8a7e;--w3:#082320;--wg:rgba(240,214,120,.5)}
+.win[data-bg=dawn]{--w1:#3b1d4a;--w2:#c2562e;--w3:#190b26;--wg:rgba(255,214,130,.65)}
+.win[data-bg=image]{background-size:cover;background-position:center;background-repeat:no-repeat}
+.win::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.055) 0 1px,transparent 1px 34px),repeating-linear-gradient(-45deg,rgba(255,255,255,.055) 0 1px,transparent 1px 34px)}
+.win .fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.win .rays{position:fixed;left:50%;top:58%;width:170vmax;height:170vmax;margin:-85vmax 0 0 -85vmax;pointer-events:none;z-index:0;opacity:.42;
+  background:repeating-conic-gradient(from 0deg,var(--wg) 0 4deg,transparent 4deg 16deg);
+  -webkit-mask-image:radial-gradient(circle,#000 0,transparent 42%);mask-image:radial-gradient(circle,#000 0,transparent 42%);animation:wspin 90s linear infinite}
+.win .glow{position:fixed;left:50%;top:58%;width:90vmin;height:90vmin;margin:-45vmin 0 0 -45vmin;border-radius:50%;pointer-events:none;z-index:0;
+  background:radial-gradient(circle,var(--wg) 0,transparent 62%);animation:wglow 5s ease-in-out infinite alternate}
+@keyframes wspin{to{transform:rotate(360deg)}}
+@keyframes wglow{from{opacity:.5;transform:scale(.92)}to{opacity:.95;transform:scale(1.08)}}
+@media (prefers-reduced-motion:reduce){.win .rays,.win .glow{animation:none}}
+.win .wbar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:5;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:8px 10px;border-radius:22px;
+  background:rgba(0,0,0,.38);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:.3;transition:opacity .25s;max-width:96vw}
+.win .wbar:hover,.win .wbar:focus-within,.win .wbar:active{opacity:1}
+.win .wbar button{border:0;border-radius:99px;padding:6px 14px;min-height:36px;background:rgba(255,255,255,.16);color:#fff;font-weight:700;font-size:.9rem;cursor:pointer}
+.win .wbar button.on{background:var(--gold);color:#3a2e07}
+.win>.wc{position:relative;z-index:1}
+.win h1{font-size:2.6rem;color:#ffe9a3;margin:6px 0 2px;text-shadow:0 2px 3px rgba(0,0,0,.6),0 0 26px rgba(232,196,92,.65)} .win .cn{opacity:.9;margin-bottom:10px}
 .win .x{position:fixed;top:12px;left:12px;z-index:3;background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:50%;width:44px;height:44px;font-size:1.3rem;cursor:pointer}
 .podium{display:flex;align-items:flex-end;justify-content:center;gap:10px;max-width:760px;margin:26px auto 10px;direction:ltr}
 .podium .slot{flex:1;max-width:240px;display:flex;flex-direction:column;align-items:center;direction:rtl}
-.podium .who{opacity:0;animation:fade .6s forwards;margin-bottom:8px;padding:0 4px;word-break:break-word}
+.podium .who{opacity:0;animation:fade .6s forwards;margin-bottom:8px;padding:0 4px;word-break:break-word;text-shadow:0 2px 10px rgba(0,0,0,.55)}
 .podium .who b{display:block;font-size:1.35rem;line-height:1.4} .podium .who span{font-size:.95rem;opacity:.9}
 .podium .blk{width:100%;border-radius:14px 14px 0 0;display:flex;align-items:flex-start;justify-content:center;padding-top:10px;font-size:2.6rem;font-weight:800;transform-origin:bottom;transform:scaleY(0);animation:rise .9s cubic-bezier(.2,.8,.2,1) forwards;color:#3a2e07}
-.podium .s1 .blk{height:230px;background:linear-gradient(180deg,#f1d77a,var(--gold));animation-delay:1.6s} .podium .s1 .who{animation-delay:2.4s}
+.podium .s1 .blk{height:230px;background:linear-gradient(180deg,#f1d77a,var(--gold));animation-delay:1.6s;box-shadow:0 0 46px rgba(241,215,122,.6)} .podium .s1 .who{animation-delay:2.4s}
 .podium .s2 .blk{height:170px;background:linear-gradient(180deg,#e9edf0,#aab4bb);animation-delay:.8s} .podium .s2 .who{animation-delay:1.6s}
 .podium .s3 .blk{height:120px;background:linear-gradient(180deg,#e0b48a,#b27a49);animation-delay:0s} .podium .s3 .who{animation-delay:.9s}
 @keyframes rise{to{transform:scaleY(1)}}
 .win .grp{margin-top:26px} .win .grp h2{color:var(--gold);font-size:1.6rem}
+
+/* ============ القراءة الصوتية والترتيب المباشر والتجربة ============ */
+.qhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.vbtns{display:flex;gap:6px;align-items:center}
+.vbtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:4px 14px;border-radius:99px;border:2px solid var(--line);background:#fff;font-weight:700;font-size:.9rem;cursor:pointer;color:var(--muted)}
+.vbtn.on{border-color:var(--p);background:var(--p-l);color:var(--p-d)} .vbtn.round{width:40px;padding:0}
+.live{border:2px solid var(--gold);background:linear-gradient(180deg,var(--gold-l),#fff 55%)}
+.livehd{display:flex;align-items:center;gap:8px;margin-bottom:4px} .livehd h3{margin:0}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--bad);flex:none;animation:pulse .9s infinite alternate}
+.live.frozen .dot{background:var(--muted);animation:none}
+.myrank{text-align:center;margin:8px 0 12px}
+.myrank .big{font-size:3.2rem;font-weight:800;color:var(--p-d);line-height:1.1}
+.mv{display:inline-flex;align-items:center;gap:2px;font-size:.8rem;font-weight:800;padding:0 8px;border-radius:99px;flex:none}
+.mv.up{background:var(--ok-l);color:var(--ok)} .mv.down{background:var(--bad-l);color:var(--bad)}
+.lb li.flash-up{animation:flashup 1.8s} .lb li.flash-down{animation:flashdown 1.8s}
+@keyframes flashup{from{background:#bfe3cd}to{background:transparent}} @keyframes flashdown{from{background:#f1c3bd}to{background:transparent}}
+.practice-bar{background:linear-gradient(90deg,#5b3aa6,#7e57d6);color:#fff;text-align:center;font-size:.88rem;padding:6px 10px;font-weight:700}
+.practice-bar a{color:#fff;text-decoration:underline;margin-inline-start:10px}
+.feat{list-style:none;margin:0;padding:0} .feat li{padding:7px 0;border-bottom:1px dashed var(--line)} .feat li:last-child{border:0}
+.buschg{margin-top:8px}
 
 /* ============ الطباعة ============ */
 @media print{
@@ -451,7 +488,8 @@ function brandHeader(extra) {
     h('div', { class: 'grow' }, h('div', { class: 'name' }, CFG.campaign_name), h('div', { class: 'sub' }, CFG.trip_name ? `مسابقة المعتمرين · ${CFG.trip_name}` : 'مسابقة المعتمرين')), extra));
 }
 function modeBars() {
-  return [DEMO && h('div', { class: 'demo-bar' }, '⚠️ وضع تجريبي: البيانات محلية في هذا المتصفح فقط (لمعاينة الواجهة). اضبط Supabase في قسم CONFIG للتشغيل الفعلي.'),
+  return [PRACTICE && h('div', { class: 'practice-bar' }, '🎓 وضع التجربة — أسئلة تجريبية للتعرّف على المسابقة ولا تؤثر على أي نتائج', h('a', { href: '#/' }, 'الخروج')),
+    DEMO && h('div', { class: 'demo-bar' }, '⚠️ وضع تجريبي: البيانات محلية في هذا المتصفح فقط (لمعاينة الواجهة). اضبط Supabase في قسم CONFIG للتشغيل الفعلي.'),
     CFG?.test_mode && h('div', { class: 'test-bar' }, '🧪 وضع التجربة مفعّل — أي مشاركة الآن تُعدّ تجريبية وتُحذف قبل الإطلاق')];
 }
 // عدّ تنازلي لموعد (يعمل بوقت الخادم). يُعيد دالة الإيقاف
@@ -470,8 +508,9 @@ function countdown(node, iso, onDone) {
    الوضع التجريبي: خادم محلي (localStorage) يحاكي دوال schema.sql نفسها
    لمعاينة الواجهة فقط — لا أمان فيه ولا يُستعمل في التشغيل الفعلي.
    ===================================================================== */
-function createLocalBackend() {
-  const KEY = 'kq_demo_db_v2';
+function createLocalBackend(opts = {}) {
+  const KEY = 'kq_demo_db_v2', PRAC = !!opts.practice;      // practice: ذاكرة مؤقتة فقط (لا تُحفظ ولا تلمس بيانات المسابقة)
+  const BUS_MAX = 3;
   const uid = () => crypto.randomUUID ? crypto.randomUUID() : 'id' + Math.random().toString(36).slice(2) + Date.now().toString(36);
   const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const iso = t => t ? new Date(t).toISOString() : null;
@@ -493,7 +532,7 @@ function createLocalBackend() {
     const d = {
       settings: { campaign_name: 'حملة الخلف', logo_data: null, logo_version: 0, primary_color: '#2b7a70', status: 'draft', results_published: false,
         starts_at: null, ends_at: null, closed_at: null, self_register: true, show_score: true, leaderboard_size: 10,
-        base_points: 100, speed_bonus: 50, default_seconds: 20, questions_per_attempt: null, test_mode: false,
+        base_points: 100, speed_bonus: 50, default_seconds: 20, questions_per_attempt: null, test_mode: false, live_board: true, allow_bus_change: true,
         trip_name: null, question_set_ids: [1], review_enabled: false, review_token: uid().replace(/-/g, '').slice(0, 32) },
       buses: [{ id: 1, name: '1' }, { id: 2, name: '2' }], nextBus: 3, participants: [], questions: [], attempts: [],
       sets: [{ id: 1, name: 'المجموعة الأولى' }], nextSet: 2, trips: [],
@@ -506,8 +545,40 @@ function createLocalBackend() {
       .forEach(([name, ph, gender, bus_id]) => d.participants.push({ id: uid(), phone: normalizePhone(ph), name, gender, bus_id, source: 'import', is_test: false, created_at: Date.now() }));
     return d;
   };
-  let db = store.get(KEY) || seed();
-  const save = () => store.set(KEY, db);
+  // بيانات «تجربة المسابقة»: أسئلة عامة سهلة + مشاركون وهميون ينهون تباعاً ليتحرك الترتيب أمام المشترك
+  const PRACTICE_Q = [
+    ['ما عاصمة المملكة العربية السعودية؟', ['الرياض', 'جدة', 'مكة المكرمة', 'الدمام'], 0],
+    ['كم عدد أيام الأسبوع؟', ['خمسة', 'ستة', 'سبعة', 'ثمانية'], 2],
+    ['ما أكبر كواكب المجموعة الشمسية؟', ['الأرض', 'المشتري', 'المريخ', 'عطارد'], 1],
+    ['ما الحيوان الملقّب بسفينة الصحراء؟', ['الحصان', 'الجمل', 'الغزال', 'الأسد'], 1],
+    ['كم عدد أشهر السنة الهجرية؟', ['عشرة', 'اثنا عشر', 'ثلاثة عشر', 'أحد عشر'], 1],
+    ['ما لون العشب الأخضر في الغالب؟', ['أخضر', 'أحمر', 'أزرق'], 0],
+  ];
+  const PRACTICE_BOTS = [['عبدالله القحطاني', 'M', 810], ['نورة السبيعي', 'F', 740, 1], ['فهد الدوسري', 'M', 690], ['منيرة العتيبي', 'F', 650, 1], ['سلطان الشمري', 'M', 600, 1],
+    ['هند الحربي', 'F', 560], ['ماجد الزهراني', 'M', 520, 1], ['ريم المطيري', 'F', 470, 1], ['خالد العنزي', 'M', 410, 1], ['لطيفة الغامدي', 'F', 350, 1], ['بندر السهلي', 'M', 290, 1], ['أمل البقمي', 'F', 230, 1]];
+  const seedPractice = () => {
+    const b = opts.brand || {};
+    const d = {
+      settings: { campaign_name: b.campaign_name || 'حملة الخلف', logo_data: b.logo || null, logo_version: b.logo_version || 0, primary_color: b.primary_color || '#2b7a70', status: 'open', results_published: false,
+        starts_at: null, ends_at: null, closed_at: null, self_register: false, show_score: true, leaderboard_size: 8, live_board: true, allow_bus_change: true,
+        base_points: 100, speed_bonus: 50, default_seconds: 15, questions_per_attempt: null, test_mode: false, trip_name: 'وضع التجربة', question_set_ids: [1], review_enabled: false, review_token: 'x' },
+      buses: [{ id: 1, name: '1' }, { id: 2, name: '2' }, { id: 3, name: '3' }], nextBus: 4, participants: [], questions: [], attempts: [], sets: [{ id: 1, name: 'تجربة' }], nextSet: 2, trips: [],
+    };
+    PRACTICE_Q.forEach(([text, opts2, ci]) => {
+      const options = opts2.map(t => ({ id: uid(), text: t }));
+      d.questions.push({ id: uid(), set_id: 1, text, category: 'other', explanation: null, points: null, seconds: null, active: true, created_at: Date.now(), options, correct_option_id: options[ci].id });
+    });
+    d.participants.push({ id: uid(), phone: normalizePhone('0500000000'), name: 'مشارك تجريبي', gender: 'M', bus_id: 1, source: 'import', is_test: false, created_at: Date.now() });
+    PRACTICE_BOTS.forEach(([name, gender, tp, later], i) => {
+      const pid = uid();
+      d.participants.push({ id: pid, phone: normalizePhone('05000' + String(10000 + i)), name, gender, bus_id: 1 + (i % 3), source: 'import', is_test: false, created_at: Date.now() });
+      d.attempts.push({ id: uid(), participant_id: pid, token: 'bot', bot: true, tp, started_at: Date.now() - 90000, finished_at: later ? null : Date.now() - 20000 - i * 1000, cur_idx: 6, total_questions: 6, qs: [], opts: {},
+        total_points: later ? 0 : tp, correct_count: later ? 0 : Math.round(tp / 140), total_ms: 30000 + i * 3700, resume_count: 0, is_test: false });
+    });
+    return d;
+  };
+  let db = PRAC ? seedPractice() : (store.get(KEY) || seed());
+  const save = () => { if (!PRAC) store.set(KEY, db); };
   const S = () => db.settings;
 
   /* ---------- الحالة والمحرك (مرآة لدوال SQL) ---------- */
@@ -532,7 +603,7 @@ function createLocalBackend() {
   const finish = (a, at) => { if (!a.finished_at) { a.finished_at = Math.max(a.started_at, at); a.cur_idx = a.total_questions; } recalc(a); };
   const timeout = q => Object.assign(q, { status: 'timeout', elapsed_ms: q.seconds * 1000, is_correct: false, points: 0 });
   function advance(a) {
-    if (a.finished_at) return;
+    if (a.finished_at || a.bot) return;
     const s = S();
     if (['closed', 'published'].includes(state())) {
       const at = Math.min(Date.now(), (s.status === 'closed' ? s.closed_at : s.ends_at) ?? Date.now());
@@ -574,8 +645,10 @@ function createLocalBackend() {
     const p = byPhone(ph), s = S();
     if (!p) return { ok: true, found: false, phone: ph, self_register: s.self_register, state: state() };
     const a = attOf(p); if (a) advance(a);
-    return { ok: true, found: true, phone: ph, name: p.name, bus_name: busName(p.bus_id), gender: p.gender, state: state(), can_play: canPlay(),
-      self_register: s.self_register, attempt: !a ? 'none' : a.finished_at ? 'finished' : 'in_progress' };
+    return { ok: true, found: true, phone: ph, name: p.name, bus_name: busName(p.bus_id), bus_id: p.bus_id, gender: p.gender, state: state(), can_play: canPlay(),
+      self_register: s.self_register, attempt: !a ? 'none' : a.finished_at ? 'finished' : 'in_progress',
+      can_change_bus: s.allow_bus_change !== false && ['draft', 'scheduled', 'open'].includes(state()) && (p.bus_changes || 0) < BUS_MAX && db.buses.length > 1,
+      bus_changes_left: Math.max(0, BUS_MAX - (p.bus_changes || 0)) };
   };
 
   /* ---------- حفظ سؤال (مرآة _save_question) ---------- */
@@ -609,7 +682,7 @@ function createLocalBackend() {
       const nat = n => /^\d{1,9}$/.test(n.trim()) ? [0, +n] : [1, 0];
       return { ok: true, server_now: iso(Date.now()), campaign_name: s.campaign_name, trip_name: s.trip_name, primary_color: s.primary_color, logo_version: s.logo_version,
         has_logo: !!s.logo_data, logo: s.logo_data, state: state(), test_mode: s.test_mode, starts_at: iso(s.starts_at), ends_at: iso(s.ends_at),
-        self_register: s.self_register, show_score: s.show_score, leaderboard_size: s.leaderboard_size,
+        self_register: s.self_register, show_score: s.show_score, leaderboard_size: s.leaderboard_size, live_board: s.live_board !== false,
         buses: [...db.buses].sort((a, b) => nat(a.name)[0] - nat(b.name)[0] || nat(a.name)[1] - nat(b.name)[1] || a.name.localeCompare(b.name)) };
     },
     lookup_participant({ p_phone }) { const ph = normalizePhone(p_phone); return ph ? lookup(ph) : err('invalid_phone', PHONE_HELP); },
@@ -695,6 +768,40 @@ function createLocalBackend() {
       return { ok: true, gender: g, size: n, rows: rows.filter(r => r.frank <= n).map(r => ({ ...mk(r), me: r.phone === ph })),
         me: me ? { ...mk(me), overall_rank: me.rnk } : null };
     },
+    update_my_bus({ p_phone, p_bus_id }) {
+      const ph = normalizePhone(p_phone); if (!ph) return err('invalid_phone', 'رقم الجوال غير صحيح');
+      const p = byPhone(ph); if (!p) return err('not_registered', 'رقمك غير مسجل. تواصل مع مشرف الحملة');
+      const s = S(), st = state();
+      if (s.allow_bus_change === false) return err('bus_change_disabled', 'تعديل الباص غير متاح حالياً. تواصل مع مشرف الحملة');
+      if (['closed', 'published'].includes(st)) return err('closed', 'انتهت المسابقة ولا يمكن تعديل الباص الآن');
+      const bid = p_bus_id == null ? null : +p_bus_id;
+      if (bid == null || !db.buses.some(b => b.id === bid)) return err('invalid_bus', 'اختر رقم الباص الصحيح');
+      if (p.bus_id === bid) return { ...lookup(ph), changed: false };
+      if ((p.bus_changes || 0) >= BUS_MAX) return err('bus_change_limit', 'وصلت للحد الأقصى لتعديل الباص. تواصل مع مشرف الحملة');
+      p.bus_id = bid; p.bus_changes = (p.bus_changes || 0) + 1; p.bus_changed_at = Date.now();
+      return { ...lookup(ph), changed: true };
+    },
+    get_live_leaderboard({ p_phone, p_gender }) {
+      const ph = normalizePhone(p_phone); if (!ph) return err('invalid_phone', 'رقم الجوال غير صحيح');
+      const s = S(), st = state();
+      if (st === 'published') return err('published', 'نُشرت النتائج النهائية');
+      if (s.live_board === false) return err('live_off', 'الترتيب المباشر غير مفعّل');
+      if (['draft', 'scheduled'].includes(st) && !s.test_mode) return err('not_open', 'المسابقة لم تبدأ بعد');
+      const p = byPhone(ph); if (!p) return err('not_registered', 'رقمك غير مسجل. تواصل مع مشرف الحملة');
+      const a = attOf(p); if (!a) return err('not_played', 'ابدأ المسابقة أولاً ليظهر لك الترتيب');
+      advance(a); if (!a.finished_at) return err('not_finished', 'يظهر الترتيب المباشر بعد إنهاء أسئلتك');
+      if (st === 'closed') sweep();
+      const g = ['M', 'F'].includes(String(p_gender || '').toUpperCase()) ? String(p_gender).toUpperCase() : null;
+      const fin = ranking().filter(r => r.is_test === a.is_test), playing = ranking(true).filter(r => r.status === 'in_progress' && r.is_test === a.is_test).length;
+      const cmp = (x, y) => y.points - x.points || x.total_ms - y.total_ms || x.finished_at - y.finished_at;
+      const rows = fin.filter(r => !g || r.gender === g).sort(cmp);
+      rows.forEach((r, i) => { r.frank = i && cmp(rows[i - 1], r) === 0 ? rows[i - 1].frank : i + 1; });
+      const mk = r => ({ k: r.participant_id.replace(/-/g, '').slice(0, 10), rank: r.frank, name: r.name, bus: r.bus_name, points: s.show_score ? r.points : null, correct: r.correct_count });
+      const me = rows.find(r => r.participant_id === p.id);
+      return { ok: true, live: st === 'open' || ['draft', 'scheduled'].includes(st), frozen: st === 'closed', state: st, gender: g, size: s.leaderboard_size,
+        rows: rows.filter(r => r.frank <= s.leaderboard_size).map(r => ({ ...mk(r), me: r.participant_id === p.id })),
+        me: me ? { ...mk(me), overall_rank: me.rnk } : null, finished_count: fin.length, playing_count: playing, server_now: iso(Date.now()) };
+    },
     am_i_admin() { return true; },
 
     /* ---------- المشرف ---------- */
@@ -715,7 +822,7 @@ function createLocalBackend() {
         s.question_set_ids = ids;
       }
       if ('trip_name' in p) s.trip_name = String(p.trip_name ?? '').trim().slice(0, 80) || null;
-      for (const k of ['campaign_name', 'primary_color', 'self_register', 'show_score', 'leaderboard_size', 'base_points', 'speed_bonus', 'default_seconds', 'test_mode'])
+      for (const k of ['campaign_name', 'primary_color', 'self_register', 'show_score', 'leaderboard_size', 'live_board', 'allow_bus_change', 'base_points', 'speed_bonus', 'default_seconds', 'test_mode'])
         if (k in p) s[k] = k === 'campaign_name' ? String(p[k]).trim() : p[k];
       if ('questions_per_attempt' in p) s.questions_per_attempt = p.questions_per_attempt ? +p.questions_per_attempt : null;
       if ('logo_data' in p) { s.logo_data = p.logo_data || null; s.logo_version++; }
@@ -794,7 +901,7 @@ function createLocalBackend() {
     admin_delete_bus({ p_id }) { db.buses = db.buses.filter(b => b.id !== p_id); db.participants.forEach(p => { if (p.bus_id === p_id) p.bus_id = null; }); return { ok: true }; },
     admin_list_participants() {
       return db.participants.map(p => { const a = attOf(p); return { id: p.id, name: p.name, phone: p.phone, gender: p.gender, bus_id: p.bus_id, bus_name: busName(p.bus_id),
-        source: p.source, is_test: p.is_test, status: !a ? 'none' : a.finished_at ? 'finished' : 'in_progress', points: a ? a.total_points : null }; });
+        source: p.source, is_test: p.is_test, bus_changes: p.bus_changes || 0, bus_changed_at: iso(p.bus_changed_at), status: !a ? 'none' : a.finished_at ? 'finished' : 'in_progress', points: a ? a.total_points : null }; });
     },
     admin_save_participant({ p }) {
       const ph = normalizePhone(p.phone), name = cleanName(p.name), g = parseGender(p.gender), bus = p.bus_id === '' || p.bus_id == null ? null : +p.bus_id;
@@ -932,14 +1039,28 @@ function createLocalBackend() {
     },
   };
   // أي استدعاء يمر عبر هنا: يحاكي زمن الشبكة ويحفظ الحالة
+  // التجربة: يبدأ الوهميون بإنهاء أسئلتهم تباعاً بعد أن ينهي المشترك أسئلته، فيتحرك الترتيب أمامه
+  let botTimer = null;
+  const startBots = () => {
+    if (botTimer) return;
+    botTimer = setInterval(() => {
+      const a = db.attempts.find(x => x.bot && !x.finished_at);
+      if (!a) { clearInterval(botTimer); return; }
+      Object.assign(a, { finished_at: Date.now(), total_points: a.tp, correct_count: Math.round(a.tp / 140) });
+    }, 6500);
+  };
+  const userDone = () => { const u = byPhone(normalizePhone('0500000000')), a = u && attOf(u); return !!(a && a.finished_at); };
   return {
     async rpc(name, params = {}) {
       await sleep(25);
       try {
+        if (!PRAC) { const fresh = store.get(KEY); if (fresh) db = fresh; }       // كالخادم الحقيقي: كل التبويبات ترى نفس البيانات
         if (!H[name]) throw new Error('دالة غير معروفة: ' + name);
-        const data = H[name](params); save(); return { data: JSON.parse(JSON.stringify(data)), error: null };
+        const data = H[name](params); save(); if (PRAC && !botTimer && userDone()) startBots();
+        return { data: JSON.parse(JSON.stringify(data)), error: null };
       } catch (e) { save(); return { data: null, error: { message: e.message } }; }
     },
+    stop() { clearInterval(botTimer); botTimer = null; },
     reset() { db = seed(); save(); },
   };
 }
@@ -947,7 +1068,47 @@ function createLocalBackend() {
 /* =====================================================================
    واجهة المشترك
    ===================================================================== */
-const SESS = 'kq_session', PEND = 'kq_pending';
+let SESS = 'kq_session', PEND = 'kq_pending';      // في وضع التجربة تُستبدل بمفاتيح منفصلة حتى لا تلمس جلسة المشترك الحقيقية
+let PRACTICE = false;
+
+/* ---------------------------- القراءة الصوتية للأسئلة (اختيارية) ---------------------------- */
+// تعتمد على صوت الجهاز نفسه (Web Speech). الافتراضي: مغلقة، ويتذكر المشترك اختياره على جهازه.
+const VOICE = (() => {
+  const KEY = 'kq_voice', ok = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+  const ORD = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس'];
+  let on = store.get(KEY, false) === true, warned = false, run = 0;
+  const voices = () => { try { return speechSynthesis.getVoices() || []; } catch { return []; } };
+  const arVoice = () => voices().find(v => /^ar[-_]SA/i.test(v.lang)) || voices().find(v => /^ar/i.test(v.lang)) || null;
+  const utter = (text) => { const u = new SpeechSynthesisUtterance(text); u.lang = 'ar-SA'; const v = arVoice(); if (v) u.voice = v; u.rate = .95; return u; };
+  if (ok) try { speechSynthesis.addEventListener?.('voiceschanged', () => {}); } catch { /* */ }
+  return {
+    supported: ok,
+    get on() { return ok && on; },
+    set(v) { on = !!v; store.set(KEY, on); if (!on) this.stop(); },
+    stop() { run++; if (ok) try { speechSynthesis.cancel(); } catch { /* */ } },
+    // تُستدعى من نقرة المشترك ليسمح المتصفح (خاصة آيفون) بالقراءة التلقائية لاحقاً
+    prime() { if (ok && on) try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* */ } },
+    say(text) { if (!ok) return; try { speechSynthesis.cancel(); speechSynthesis.speak(utter(text)); } catch { /* */ } },
+    // نص السؤال ثم الخيارات، كل جزء مقطع مستقل (أوثق على الجوالات)
+    question(q) {
+      if (!ok || !on) return; const id = ++run;
+      try { speechSynthesis.cancel(); } catch { /* */ }
+      setTimeout(() => {
+        if (id !== run) return;
+        try {
+          speechSynthesis.speak(utter(q.text));
+          q.options.forEach((o, i) => speechSynthesis.speak(utter(`الخيار ${ORD[i] || i + 1}: ${o.text}`)));
+        } catch { /* */ }
+      }, 120);
+    },
+    // تنبيه لطيف إن لم يوجد صوت عربي (لا يمنع المحاولة)
+    check() {
+      if (!ok) { toast('متصفحك لا يدعم القراءة الصوتية', 'err'); return false; }
+      if (voices().length && !arVoice() && !warned) { warned = true; toast('لم نجد صوتاً عربياً في جهازك، فقد لا تُسمع القراءة. يمكنك إضافة صوت عربي من إعدادات الجهاز', 'err'); }
+      return true;
+    },
+  };
+})();
 const LETTERS = ['أ', 'ب', 'ج', 'د', 'هـ', 'و'];
 const P = { phone: null, token: null, resync: null };
 const cleanups = [];
@@ -980,6 +1141,7 @@ function stateBanner() {
 async function refreshHome() { const typed = $('input[type=tel]')?.value || ''; try { await loadConfig(); } catch { /* */ } showLogin(typed); }
 
 /* ---------------------------- الدخول ---------------------------- */
+const goHome = () => PRACTICE ? showPracticeHome() : showLogin();
 function showLogin(prefill = '') {
   const out = h('div');
   const inp = h('input', { class: 'input ltr', type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '05xxxxxxxx', value: prefill, maxlength: 24, 'aria-label': 'رقم الجوال' });
@@ -999,6 +1161,7 @@ function showLogin(prefill = '') {
     stateBanner(),
     h('form', { class: 'card', onsubmit: e => { e.preventDefault(); go.click(); } },
       h('div', { class: 'field' }, h('label', null, 'رقم الجوال'), inp, h('div', { class: 'hint' }, 'اكتب الرقم الذي سجّلت به في الحملة')), out, go),
+    h('div', { class: 'center mb' }, h('a', { class: 'btn ghost sm', href: '#/practice' }, '🎓 جرّب المسابقة أولاً (تجربة بأسئلة عامة)')),
     DEMO && h('div', { class: 'center small mb' }, h('a', { href: '#/admin' }, 'لوحة المشرف (تجريبي)'), ' · ',
       h('a', { href: '#', onclick: e => { e.preventDefault(); backend.reset(); store.del(SESS); store.del(PEND); location.reload(); } }, 'إعادة ضبط البيانات التجريبية')),
   );
@@ -1047,17 +1210,37 @@ function showConfirm(info, justRegistered = false) {
     h('li', null, 'مشاركة واحدة فقط لكل رقم جوال.'),
     h('li', null, 'إن أُغلقت الصفحة أثناء المسابقة أدخل رقمك لتتابع (ويستمر العدّاد).'));
   let action;
+  const voiceRow = VOICE.supported ? h('label', { class: 'switch', style: { margin: '6px 0 12px' } },
+    h('input', { type: 'checkbox', checked: VOICE.on, onchange: e => { VOICE.set(e.target.checked); if (VOICE.on) { VOICE.check(); VOICE.say('تم تفعيل القراءة الصوتية'); } } }),
+    h('span', null, '🔊 قراءة الأسئلة بالصوت', h('div', { class: 'hint' }, 'يُقرأ السؤال وخياراته بصوت عالٍ (العدّاد لا يتوقف أثناء القراءة). يمكنك تشغيلها أو إيقافها في أي وقت.'))) : null;
+  const begin = () => wrapFail(async () => { VOICE.prime(); await startQuiz(); });
   if (info.attempt === 'finished') action = [alertEl('ok', 'لقد شاركت في المسابقة مسبقاً. شكراً لك!'), btnAct('عرض حالة مشاركتي', '', wrapFail(showFinishedStatus))];
-  else if (info.attempt === 'in_progress') action = [alertEl('warn', 'لديك مشاركة قيد التنفيذ.'), rules, btnAct('تابع المسابقة', 'gold block', wrapFail(startQuiz))];
-  else if (info.can_play) action = [rules, btnAct('نعم، هذه بياناتي — ابدأ المسابقة', 'gold block', wrapFail(startQuiz))];
+  else if (info.attempt === 'in_progress') action = [alertEl('warn', 'لديك مشاركة قيد التنفيذ.'), rules, voiceRow, btnAct('تابع المسابقة', 'gold block', begin())];
+  else if (info.can_play) action = [rules, voiceRow, btnAct('نعم، هذه بياناتي — ابدأ المسابقة', 'gold block', begin())];
   else action = [info.state === 'scheduled' ? alertEl('warn', 'المسابقة لم تبدأ بعد.') : info.state === 'draft' ? alertEl('info', 'المسابقة لم تُفتح بعد.')
     : alertEl('warn', info.state === 'published' ? 'لم تشارك في هذه المسابقة.' : 'انتهت المسابقة.')];
   screen(h('div', { class: 'card' },
     justRegistered ? alertEl('ok', 'تم تسجيلك بنجاح.') : null,
     h('h2', null, 'هل هذه بياناتك؟'),
     h('div', { class: 'card gold', style: { margin: '10px 0' } }, h('div', { class: 'bold', style: { fontSize: '1.3rem' } }, info.name),
-      h('div', { class: 'muted' }, busLabel(info.bus_name), ' · ', h('span', { class: 'num' }, phoneShow(info.phone)))),
-    action, h('button', { class: 'btn ghost block mt', onclick: () => showLogin() }, 'ليست بياناتي / رقم آخر')));
+      h('div', { class: 'muted' }, busLabel(info.bus_name), ' · ', h('span', { class: 'num' }, phoneShow(info.phone))),
+      info.can_change_bus ? h('button', { class: 'btn ghost sm buschg', onclick: () => busDialog(info, r => showConfirm(r)) }, '🚌 انتقلت لباص آخر؟ عدّل رقم الباص') : null),
+    action, h('button', { class: 'btn ghost block mt', onclick: () => goHome() }, PRACTICE ? 'رجوع' : 'ليست بياناتي / رقم آخر')));
+}
+// تعديل المشترك لرقم باصه بنفسه (ينتقل أحياناً لباص آخر) — عدد محدود ويغلق بانتهاء المسابقة
+function busDialog(info, after) {
+  const sel = h('select', { class: 'input' }, CFG.buses.map(b => h('option', { value: b.id, selected: b.id === info.bus_id }, busLabel(b.name)))), out = h('div');
+  const left = info.bus_changes_left;
+  const m = modal([h('h3', null, '🚌 تعديل رقم الباص'),
+    h('p', { class: 'muted small' }, `إذا انتقلت إلى باص آخر اختر رقمه الجديد. يمكنك التعديل ${left === 1 ? 'مرة واحدة فقط' : `حتى ${left} مرات`}.`),
+    h('div', { class: 'field' }, h('label', null, 'رقم الباص الجديد'), sel), out,
+    h('div', { class: 'row' }, btnAct('حفظ', 'gold', async () => {
+      try {
+        const r = await rpcRetry('update_my_bus', { p_phone: P.phone, p_bus_id: +sel.value });
+        if (!r.ok) return mount(out, alertEl('err', r.message));
+        m.close(); toast(r.changed ? 'تم تعديل رقم الباص' : 'لم يتغيّر الباص', r.changed ? 'ok' : ''); after(r);
+      } catch (e) { mount(out, alertEl('err', errMsg(e))); }
+    }), h('button', { class: 'btn ghost', onclick: () => m.close() }, 'إلغاء'))], { dismiss: false });
 }
 async function showFinishedStatus() {
   const r = await rpc('get_my_result', { p_phone: P.phone, p_token: tokenFor(P.phone) });
@@ -1089,7 +1272,7 @@ function runQuestion(q, autoToken = null) {
 
   const setLocked = v => { locked = v; opts.classList.toggle('locked', v); };
   async function submit(token, btn) {
-    setLocked(true); clearInterval(timer);
+    setLocked(true); clearInterval(timer); VOICE.stop();
     store.set(PEND, { idx: q.idx, token, phone: P.phone });
     let r;
     try { r = await rpcRetry('submit_answer', { p_phone: P.phone, p_token: P.token, p_idx: q.idx, p_option: token }, { onRetry: () => net.classList.remove('hide') }); }
@@ -1107,7 +1290,7 @@ function runQuestion(q, autoToken = null) {
 
   function tick() {
     const t = performance.now();
-    if (!shown && t >= startAt) { shown = true; mount(box, opts); if (autoToken) { const b = $$('.opt', opts).find(x => x.dataset.t === autoToken); if (b) { b.classList.add('sel'); submit(autoToken, b); return; } } }
+    if (!shown && t >= startAt) { shown = true; mount(box, opts); if (VOICE.on && !autoToken) VOICE.question(q); if (autoToken) { const b = $$('.opt', opts).find(x => x.dataset.t === autoToken); if (b) { b.classList.add('sel'); submit(autoToken, b); return; } } }
     const left = Math.max(0, deadline - Math.max(t, startAt));
     fill.style.width = (shown ? left / total * 100 : 100) + '%';
     secs.textContent = Math.ceil(left / 1000);
@@ -1123,10 +1306,14 @@ function runQuestion(q, autoToken = null) {
     } catch (e) { toast(errMsg(e), 'err'); }
   }
 
+  const vb = h('button', { class: 'vbtn', onclick: () => { VOICE.set(!VOICE.on); paintV(); if (VOICE.on) { VOICE.check(); if (shown && !locked) VOICE.question(q); } } });
+  const vre = h('button', { class: 'vbtn round', title: 'إعادة قراءة السؤال', 'aria-label': 'إعادة قراءة السؤال', onclick: () => { if (shown && !locked) VOICE.question(q); } }, '↻');
+  function paintV() { vb.classList.toggle('on', VOICE.on); vb.textContent = VOICE.on ? '🔊 القراءة تعمل' : '🔇 قراءة صوتية'; vb.setAttribute('aria-pressed', String(VOICE.on)); vre.classList.toggle('hide', !VOICE.on); }
+  paintV();
   screen(net, h('div', { class: 'prog' }, h('span', null, `السؤال ${q.idx + 1} من ${q.total}`), h('div', { class: 'bar' }, h('i', { style: { width: (q.idx / q.total * 100) + '%' } }))), timerEl,
-    h('div', { class: 'card' }, h('div', { class: 'qcat' }, h('span', { class: 'chip gold' }, CATS[q.category] || '')), h('div', { class: 'qtext' }, q.text), box));
+    h('div', { class: 'card' }, h('div', { class: 'qhead' }, h('span', { class: 'chip gold' }, CATS[q.category] || ''), VOICE.supported ? h('div', { class: 'vbtns' }, vre, vb) : null), h('div', { class: 'qtext' }, q.text), box));
   tick(); startTimer();
-  onLeave(() => clearInterval(timer));
+  onLeave(() => { clearInterval(timer); VOICE.stop(); });
   // عند عودة المتصفح للواجهة (بعد قفل الشاشة مثلاً) نزامن العدّاد مع الخادم
   P.resync = () => { if (!locked) resync(); };
 }
@@ -1142,11 +1329,61 @@ function lostSession() {
 function showDone(summary) {
   store.del(PEND);
   const pts = summary?.show_score && summary.points != null ? summary.points : null;
+  const lb = liveBoard();
   screen(h('div', { class: 'card center' }, h('div', { class: 'ack' }, h('div', { class: 'tick' }, '✓'), 'شكراً، تمت مشاركتك'),
     pts != null ? h('div', { class: 'card gold' }, h('div', { class: 'muted' }, 'مجموع نقاطك'), h('div', { class: 'num', style: { fontSize: '2.6rem', fontWeight: 800, color: 'var(--p-d)' } }, fmtN(pts))) : null,
-    h('p', { class: 'muted' }, 'سيُعلن عن الترتيب والنتائج بعد انتهاء المسابقة بإذن الله. ارجع لهذه الصفحة وأدخل رقمك لمعرفة ترتيبك.'),
-    btnAct('هل نُشرت النتائج؟', 'ghost block', wrapFail(async () => { await loadConfig(); CFG.state === 'published' ? showResults() : toast('لم تُنشر النتائج بعد'); })),
-    h('button', { class: 'btn ghost block mt', onclick: () => showLogin() }, 'الصفحة الرئيسية')));
+    h('p', { class: 'muted' }, PRACTICE ? 'هكذا تنتهي المسابقة. شاهد الترتيب أدناه كيف يتغيّر أمامك، وفي المسابقة الحقيقية يُعلن الترتيب النهائي بعد انتهائها.'
+      : 'سيُعلن عن الترتيب النهائي بعد انتهاء المسابقة بإذن الله. ارجع لهذه الصفحة وأدخل رقمك لمعرفة ترتيبك.')),
+    lb.el,
+    h('div', { class: 'card' },
+      PRACTICE ? [h('button', { class: 'btn gold block', onclick: () => bootPractice() }, '↻ إعادة التجربة'), h('a', { class: 'btn ghost block mt', href: '#/' }, 'الذهاب إلى المسابقة الحقيقية')]
+        : [btnAct('هل نُشرت النتائج؟', 'ghost block', wrapFail(async () => { await loadConfig(); CFG.state === 'published' ? showResults() : toast('لم تُنشر النتائج بعد'); })),
+          h('button', { class: 'btn ghost block mt', onclick: () => showLogin() }, 'الصفحة الرئيسية')]));
+  lb.start();        // بعد screen(): حتى لا تُلغى مؤقتاته مع تنظيف الشاشة السابقة
+}
+
+/* ---------------------------- الترتيب المباشر (لمن أنهى أسئلته) ---------------------------- */
+// يتحدّث تلقائياً كل ~10 ثوانٍ ما دامت الصفحة ظاهرة. يعرض أول N + ترتيب المشترك وسهم صعود/هبوط. لا يظهر قبل إنهاء الأسئلة ولا يكشف أي إجابة.
+function liveBoard() {
+  const root = h('div', { class: 'card live hide' }), stamp = h('span', { class: 'small muted num' }), sub = h('div', { class: 'small muted' }),
+    me = h('div', { class: 'myrank' }), list = h('div'), note = h('div'), seg = h('div', { class: 'seg mb' }), title = h('h3', null, '🏆 الترتيب المباشر');
+  let g = '', timer = null, dead = false, prev = {}, moved = {}, frozen = false;
+  const delta = (r, now) => { const m = moved[r.k]; return m && m.d && now - m.at < 60000 ? m.d : 0; };
+  const mv = d => d ? h('span', { class: 'mv ' + (d > 0 ? 'up' : 'down') }, (d > 0 ? '▲ ' : '▼ ') + fmtN(Math.abs(d))) : null;
+  const draw = d => {
+    const now = Date.now(), flash = {}, cur = {}, all = [...d.rows]; if (d.me && !all.some(r => r.me)) all.push(d.me);
+    all.forEach(r => { cur[r.k] = r.rank; if (prev[r.k] != null && prev[r.k] !== r.rank) { moved[r.k] = { d: prev[r.k] - r.rank, at: now }; flash[r.k] = moved[r.k].d > 0 ? 'flash-up' : 'flash-down'; } });
+    prev = cur; frozen = !!d.frozen;
+    const li = r => h('li', { class: (r.me ? 'me ' : '') + (flash[r.k] || '') }, h('span', { class: 'rk' }, medal(r.rank)),
+      h('div', { class: 'grow' }, h('div', { class: 'bold' }, r.name, r.me ? ' (أنت)' : ''), h('div', { class: 'small muted' }, busLabel(r.bus))), mv(delta(r, now)),
+      r.points != null ? h('span', { class: 'pt num' }, fmtN(r.points)) : null);
+    const inTop = d.rows.some(r => r.me);
+    mount(list, d.rows.length ? h('ul', { class: 'lb' }, d.rows.map(li)) : h('p', { class: 'muted center' }, 'لا توجد نتائج في هذه الفئة بعد'),
+      d.me && !inTop ? [h('div', { class: 'center muted small mt' }, '• • •'), h('ul', { class: 'lb' }, li({ ...d.me, me: true }))] : null);
+    mount(me, d.me ? [h('div', { class: 'muted small' }, frozen ? 'ترتيبك' : 'ترتيبك الآن' + (g ? ' في الفئة' : '')), h('div', { class: 'big num' }, medal(d.me.rank)),
+      h('div', null, mv(delta(d.me, now)), !g ? h('span', { class: 'small muted' }, ` من ${fmtN(d.finished_count)} أنهوا`) : null)] : null);
+    sub.textContent = `${fmtN(d.finished_count)} أنهوا · ${fmtN(d.playing_count)} يشاركون الآن`;
+    stamp.textContent = new Date().toLocaleTimeString('en-GB');
+    root.classList.toggle('frozen', frozen); title.textContent = frozen ? '🏆 الترتيب (مبدئي)' : '🏆 الترتيب المباشر';
+    mount(note, frozen ? alertEl('warn', 'انتهت المسابقة. هذا الترتيب مبدئي وسيُعلن الترتيب النهائي بعد اعتماد النتائج.') : null);
+  };
+  const schedule = ms => { clearTimeout(timer); if (!dead) timer = setTimeout(() => (document.hidden ? schedule() : load()), (ms ?? (frozen ? 30000 : 10000)) + Math.random() * 3000); };
+  async function load() {
+    if (dead) return;
+    let wait;
+    try {
+      const d = await rpc('get_live_leaderboard', { p_phone: P.phone, p_gender: g || null });
+      if (dead) return;
+      if (d.ok) { root.classList.remove('hide'); draw(d); }
+      else if (d.error === 'published') { dead = true; return showResults(); }
+      else { root.classList.add('hide'); wait = 45000; }       // غير مفعّل/غير متاح الآن: نعيد الفحص بهدوء
+    } catch { /* انقطاع مؤقت: نكمل في الدورة التالية */ }
+    schedule(wait);
+  }
+  const onVis = () => { if (!document.hidden && !dead) { clearTimeout(timer); load(); } };
+  [['', 'الكل'], ['M', 'رجال'], ['F', 'نساء']].forEach(([v, l], i) => seg.append(h('label', null, h('input', { type: 'radio', name: 'lvg', checked: i === 0, onchange: () => { g = v; prev = {}; moved = {}; clearTimeout(timer); load(); } }), h('span', null, l))));
+  mount(root, h('div', { class: 'livehd' }, h('span', { class: 'dot' }), title, h('span', { class: 'grow' }), stamp), sub, me, seg, list, note);
+  return { el: root, start() { document.addEventListener('visibilitychange', onVis); onLeave(() => { dead = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onVis); }); load(); } };
 }
 
 const medal = r => r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : r;
@@ -1181,6 +1418,38 @@ async function showResults() {
         h('div', null, h('b', { class: 'num' }, `${me.correct_count}/${me.total_questions}`), h('span', null, 'صحيحة')), h('div', null, h('b', { class: 'num' }, fmtDur(me.total_ms)), h('span', null, 'زمن الإجابة')))),
     h('div', { class: 'card' }, lbBox),
     h('button', { class: 'btn ghost block', onclick: () => showLogin() }, 'الصفحة الرئيسية'));
+}
+
+/* ---------------------------- تجربة المسابقة (#/practice) ---------------------------- */
+// تجربة كاملة محلية بالكامل في متصفح المشترك: أسئلة عامة وبيانات وهمية في الذاكرة، بلا أي اتصال بالخادم، فلا تمسّ أسئلة المسابقة ولا نتائجها.
+let realBackend = null, practiceBrand = null;
+const PRACTICE_PHONE = '0500000000';
+function enterPractice() {
+  if (!PRACTICE) {
+    realBackend = backend; PRACTICE = true;
+    practiceBrand = { campaign_name: CFG.campaign_name, primary_color: CFG.primary_color, logo: CFG.has_logo ? CFG.logo : null, logo_version: CFG.logo_version };
+  } else backend.stop?.();
+  backend = createLocalBackend({ practice: true, brand: practiceBrand });
+  SESS = 'kq_p_session'; PEND = 'kq_p_pending'; store.del(SESS); store.del(PEND);
+  P.phone = null; P.token = null; P.resync = null;
+}
+function exitPractice() {
+  if (!PRACTICE) return;
+  backend.stop?.(); VOICE.stop(); backend = realBackend; PRACTICE = false; SESS = 'kq_session'; PEND = 'kq_pending'; P.phone = null; P.token = null;
+}
+async function bootPractice() { enterPractice(); await loadConfig(); showPracticeHome(); }
+function showPracticeHome() {
+  const go = btnAct('ابدأ التجربة', 'gold block', wrapFail(async () => {
+    const r = await rpc('lookup_participant', { p_phone: PRACTICE_PHONE });
+    P.phone = r.phone; showConfirm(r);
+  }));
+  screen(h('div', { class: 'card hero' }, h('img', { src: CFG.logo, alt: '' }), h('h1', null, 'تجربة المسابقة'), h('div', { class: 'orn' }, h('i', { class: 'star' })),
+      h('p', { class: 'muted' }, 'جرّب المسابقة قبل انطلاقها لتعرف طريقتها وتشارك بحماس بإذن الله')),
+    h('div', { class: 'card' }, h('h3', null, 'ستجرّب كل ما في المسابقة'), h('ul', { class: 'feat' },
+      h('li', null, '⏱ لكل سؤال وقت محدد ثم ينتقل تلقائياً للتالي'), h('li', null, '⚡ نقاط للإجابة الصحيحة مع مكافأة للسرعة'),
+      h('li', null, '🔊 قراءة السؤال بالصوت (اختيارية، تشغّلها وتوقفها)'), h('li', null, '🚌 تعديل رقم الباص إن انتقلت لباص آخر'), h('li', null, '🏆 ترتيب مباشر يتغيّر أمامك بعد إنهاء أسئلتك'))),
+    alertEl('info', 'الأسئلة هنا تجريبية وعامة، وليست أسئلة المسابقة. لن تُسجَّل نتيجتك في أي مكان، ويمكنك التجربة أكثر من مرة.'),
+    go, h('a', { class: 'btn ghost block mt', href: '#/' }, 'الذهاب إلى المسابقة الحقيقية'));
 }
 
 /* ---------------------------- الإقلاع ---------------------------- */
@@ -1288,7 +1557,7 @@ async function viewHome() {
         h('tbody', null, d.top.map(r => h('tr', null, h('td', { class: 'num bold' }, r.rank), h('td', null, r.name), h('td', null, busLabel(r.bus)), h('td', { class: 'num bold' }, fmtN(r.points)), h('td', { class: 'num' }, r.correct),
           h('td', null, h('span', { class: 'chip ' + (r.status === 'finished' ? 'ok' : 'gold') }, r.status === 'finished' ? 'أنهى' : 'جارٍ'))))))) : h('p', { class: 'muted' }, 'لم يبدأ أحد بعد.')),
       ['closed', 'published'].includes(st) ? reviewCard(s, st) : null,
-      linkCard(),
+      linkCard(), practiceCard(),
     );
     if (first) adminTimers.push(setInterval(() => { if (location.hash === '#/admin' || location.hash === '#/admin/home') draw(false).catch(() => {}); }, 10000));
   };
@@ -1318,15 +1587,19 @@ function reviewCard(s, st) {
 }
 
 // بطاقة رابط المسابقة + QR + نسخ
-function linkCard() {
-  const url = contestUrl(), qr = h('div', { class: 'qrbox' }, h('span', { class: 'muted small' }, 'جارٍ إنشاء الرمز…'));
+function shareCard(title, url, waText, hint) {
+  const qr = h('div', { class: 'qrbox' }, h('span', { class: 'muted small' }, 'جارٍ إنشاء الرمز…'));
   loadQR().then(q => { const c = q(0, 'M'); c.addData(url); c.make(); qr.innerHTML = c.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }).catch(() => mount(qr, h('span', { class: 'muted small' }, 'تعذّر تحميل مكتبة QR')));
-  const wa = 'https://wa.me/?text=' + encodeURIComponent(`${CFG.campaign_name} — مسابقة المعتمرين\nشارك الآن من جوالك:\n${url}`);
-  return h('div', { class: 'card' }, h('h3', null, 'رابط المسابقة'), h('div', { class: 'row', style: { alignItems: 'flex-start' } },
+  const wa = 'https://wa.me/?text=' + encodeURIComponent(`${waText}\n${url}`);
+  return h('div', { class: 'card' }, h('h3', null, title), h('div', { class: 'row', style: { alignItems: 'flex-start' } },
     h('div', { class: 'grow', style: { minWidth: '240px' } }, h('div', { class: 'linkbox num' }, url), h('div', { class: 'row mt' },
       h('button', { class: 'btn sm', onclick: () => copyText(url) }, 'نسخ الرابط'), h('a', { class: 'btn sm gold', href: wa, target: '_blank', rel: 'noopener' }, 'مشاركة عبر واتساب')),
-      DEMO ? h('p', { class: 'hint' }, 'في الوضع التجريبي هذا رابط الملف المحلي. بعد النشر على GitHub Pages سيظهر رابط الموقع الفعلي.') : null), qr));
+      hint ? h('p', { class: 'hint' }, hint) : null), qr));
 }
+const linkCard = () => shareCard('رابط المسابقة', contestUrl(), `${CFG.campaign_name} — مسابقة المعتمرين\nشارك الآن من جوالك:`,
+  DEMO ? 'في الوضع التجريبي هذا رابط الملف المحلي. بعد النشر على GitHub Pages سيظهر رابط الموقع الفعلي.' : null);
+const practiceCard = () => shareCard('🎓 رابط تجربة المسابقة', contestUrl() + '#/practice', `${CFG.campaign_name} — جرّب مسابقة المعتمرين قبل انطلاقها لتعرف طريقتها:`,
+  'أرسله للمعتمرين قبل انطلاق المسابقة ليتعرّفوا على طريقتها (الوقت والنقاط والقراءة الصوتية والترتيب المباشر). يعمل دائماً بأسئلة عامة تجريبية، ولا يستخدم أسئلة المسابقة ولا يؤثر على النتائج.');
 
 /* ---------------------------- الإعدادات ---------------------------- */
 // ضغط الشعار في المتصفح إلى ≤ 200KB (data URL)
@@ -1362,7 +1635,7 @@ async function viewSettings() {
     const p = {
       campaign_name: g('campaign_name').value, primary_color: color.value,
       starts_at: fromLocalInput(g('starts_at').value), ends_at: fromLocalInput(g('ends_at').value),
-      self_register: g('self_register').checked, show_score: g('show_score').checked, trip_name: g('trip_name').value,
+      self_register: g('self_register').checked, show_score: g('show_score').checked, live_board: g('live_board').checked, allow_bus_change: g('allow_bus_change').checked, trip_name: g('trip_name').value,
       leaderboard_size: +g('leaderboard_size').value || 10, base_points: +g('base_points').value || 0, speed_bonus: +g('speed_bonus').value || 0,
       default_seconds: +g('default_seconds').value || 20, questions_per_attempt: g('questions_per_attempt').value ? +g('questions_per_attempt').value : null,
       test_mode: g('test_mode').checked,
@@ -1406,7 +1679,9 @@ async function viewSettings() {
       h('p', { class: 'hint' }, 'المواعيد بتوقيت السعودية. للفتح اليدوي استخدم أزرار «فتح/إنهاء» في الصفحة الرئيسية.'), schedBtn),
     h('div', { class: 'card' }, h('h3', null, 'خيارات المشارك'),
       sw('self_register', 'السماح بالتسجيل الذاتي', s.self_register, 'إذا أُغلق يظهر لغير المسجلين: «رقمك غير مسجل، تواصل مع مشرف الحملة»'),
-      sw('show_score', 'إظهار النقاط للمشترك بعد إنهائه', s.show_score, 'الترتيب لا يظهر إلا بعد نشر النتائج. الأسئلة والإجابات لا تُعرض للمشارك أبداً.'),
+      sw('show_score', 'إظهار النقاط للمشترك بعد إنهائه', s.show_score, 'الأسئلة والإجابات لا تُعرض للمشارك أبداً (لا صح ولا خطأ).'),
+      sw('live_board', '🏆 الترتيب المباشر أثناء المسابقة', s.live_board !== false, 'بعد أن ينهي المشترك أسئلته يرى المتصدرين وترتيبه، ويتحدّث تلقائياً حتى انتهاء المسابقة. لا يظهر لمن لم ينهِ أسئلته. أوقفه لإخفاء الترتيب إلى حين إعلان النتائج.'),
+      sw('allow_bus_change', '🚌 السماح للمشترك بتعديل رقم باصه بنفسه', s.allow_bus_change !== false, 'يعدّل حتى 3 مرات وقبل انتهاء المسابقة فقط، ويظهر عدد التعديلات في قائمة المشتركين.'),
       h('div', { class: 'field mt' }, h('label', null, 'عدد المتصدرين المعروضين'), val('leaderboard_size', s.leaderboard_size, { type: 'number', min: 3, max: 100 }))),
     h('div', { class: 'card' }, h('h3', null, 'النقاط والوقت'), h('div', { class: 'row' },
       [['base_points', 'نقاط الإجابة الصحيحة', s.base_points], ['speed_bonus', 'أقصى مكافأة سرعة', s.speed_bonus], ['default_seconds', 'وقت السؤال (ثانية)', s.default_seconds]]
@@ -1761,7 +2036,7 @@ async function viewParticipants() {
     const f = filtered(), shown = all ? f : f.slice(0, LIMIT);
     cnt.textContent = `${f.length} من ${list.length}`;
     mount(holder, tbl(['الاسم', 'الجوال', 'الجنس', 'الباص', 'الحالة', 'النقاط', ''], shown.length ? shown.map(p => h('tr', null,
-      h('td', { class: 'bold' }, p.name, p.is_test ? h('span', { class: 'chip bad', style: { marginInlineStart: '6px' } }, 'تجريبي') : null), h('td', { class: 'num' }, phoneShow(p.phone)), h('td', null, genderLabel(p.gender)), h('td', null, busLabel(p.bus_name)),
+      h('td', { class: 'bold' }, p.name, p.is_test ? h('span', { class: 'chip bad', style: { marginInlineStart: '6px' } }, 'تجريبي') : null), h('td', { class: 'num' }, phoneShow(p.phone)), h('td', null, genderLabel(p.gender)), h('td', null, busLabel(p.bus_name), p.bus_changes ? h('span', { class: 'chip gold', style: { marginInlineStart: '6px' }, title: p.bus_changed_at ? 'آخر تعديل: ' + fmtDate(p.bus_changed_at) : '' }, `غيّر باصه ×${p.bus_changes}`) : null),
       h('td', null, h('span', { class: 'chip ' + ST[p.status][1] }, ST[p.status][0])), h('td', { class: 'num' }, p.points ?? '—'),
       h('td', { class: 'act' }, h('button', { class: 'btn sm ghost', onclick: () => editP(p) }, 'تعديل'), ' ',
         btnAct('حذف', 'sm danger', wrapFail(async () => { if (!(await confirmDlg({ title: 'حذف المشترك؟', text: `${p.name} — ${phoneShow(p.phone)}` + (p.status !== 'none' ? ' (ستُحذف مشاركته أيضاً)' : ''), ok: 'حذف', danger: true }))) return; await rpc('admin_delete_participant', { p_id: p.id }); list = list.filter(x => x.id !== p.id); draw(); }))))) : h('tr', null, h('td', { colspan: 7, class: 'center muted' }, 'لا يوجد مشتركون مطابقون'))),
@@ -1881,22 +2156,83 @@ function winnersChooser(rows) {
     h('button', { class: 'btn ghost block mt', onclick: () => m.close() }, 'إلغاء')]);
 }
 
+// ضغط صورة خلفية (من جهاز المشرف) إلى JPEG خفيف يُحفظ في متصفحه فقط
+async function compressPhoto(file, limit = 700 * 1024) {
+  if (!file.type.startsWith('image/')) throw new Error('اختر ملف صورة');
+  const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('تعذّر قراءة الصورة')); i.src = URL.createObjectURL(file); });
+  try {
+    for (const [max, q] of [[1600, .82], [1280, .75], [960, .7], [720, .65]]) {
+      const k = Math.min(1, max / Math.max(img.width, img.height)), c = h('canvas', { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', q);
+      if (url.length <= limit * 1.37) return url;
+    }
+  } finally { URL.revokeObjectURL(img.src); }
+  throw new Error('الصورة كبيرة جداً، جرّب صورة أخرى');
+}
+// قصاصات ورقية وغبار ذهبي على لوحة (canvas) خلف المحتوى. تتوقف تماماً عند الإغلاق وتحترم «تقليل الحركة»
+function winFx(canvas) {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches, ctx = canvas.getContext('2d'), COL = ['#f1d77a', '#d4b24c', '#ffffff', '#4fb3a4', '#e9a23b', '#e06c4a'];
+  let W = 0, H = 0, D = 1, parts = [], raf = 0, alive = !reduce;
+  const fit = () => { D = Math.min(devicePixelRatio || 1, 2); W = canvas.width = Math.round(innerWidth * D); H = canvas.height = Math.round(innerHeight * D); };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const add = (n, burst) => { for (let i = 0; i < n; i++) parts.push(burst
+    ? { x: W / 2 + rnd(-80, 80) * D, y: H * .42, vx: rnd(-9, 9) * D, vy: rnd(-17, -5) * D, g: .26 * D, w: rnd(6, 13) * D, h: rnd(3, 7) * D, r: rnd(0, 6.3), vr: rnd(-.25, .25), c: COL[i % COL.length], dust: false }
+    : { x: rnd(0, W), y: -10 * D, vx: rnd(-.4, .4) * D, vy: rnd(.6, 1.6) * D, g: 0, w: rnd(2, 4.5) * D, h: 0, r: 0, vr: 0, c: '#f1d77a', dust: true }); };
+  const loop = () => {
+    if (!alive) return;
+    ctx.clearRect(0, 0, W, H);
+    if (parts.filter(p => p.dust).length < 46 && Math.random() < .4) add(1, false);
+    parts = parts.filter(p => p.y < H + 30 * D);
+    for (const p of parts) {
+      p.vy += p.g; p.x += p.vx; p.y += p.vy; p.r += p.vr; if (!p.dust) p.vx *= .992;
+      ctx.fillStyle = p.c; ctx.globalAlpha = p.dust ? .75 : 1;
+      if (p.dust) { ctx.beginPath(); ctx.arc(p.x, p.y, p.w, 0, 6.3); ctx.fill(); }
+      else { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore(); }
+    }
+    ctx.globalAlpha = 1; raf = requestAnimationFrame(loop);
+  };
+  fit(); addEventListener('resize', fit); if (alive) loop();
+  return { burst(n = 150) { if (alive) add(n, true); }, stop() { alive = false; cancelAnimationFrame(raf); removeEventListener('resize', fit); } };
+}
+const WIN_BGS = [['night', 'ليل ذهبي'], ['green', 'أخضر الحملة'], ['dawn', 'فجر']];
+
 function showWinners(real, mode) {
+  const timers = [], ov = h('div', { class: 'win' }), wc = h('div', { class: 'wc' }), canvas = h('canvas', { class: 'fx' });
+  let fx = null;
   const key = e => { if (e.key === 'Escape') close(); };
-  const close = () => { ov.remove(); document.removeEventListener('keydown', key); if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); };
+  const close = () => { timers.forEach(clearTimeout); fx?.stop(); ov.remove(); document.removeEventListener('keydown', key); if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); };
   const ordered = g => real.filter(r => !g || r.gender === g).sort((a, b) => a.rank - b.rank || b.points - a.points || a.total_ms - b.total_ms);
   const podium = top => {
     const slot = (p, i) => p ? h('div', { class: `slot s${i + 1}` }, h('div', { class: 'who' }, h('b', null, p.name), h('span', null, busLabel(p.bus_name)), h('div', { class: 'num' }, `${fmtN(p.points)} نقطة`)), h('div', { class: 'blk' }, String(i + 1))) : h('div', { class: 'slot' });
     return h('div', { class: 'podium' }, slot(top[1], 1), slot(top[0], 0), slot(top[2], 2));
   };
+  // الخلفية: ثلاثة أنماط جاهزة أو صورة من جهاز المشرف. الاختيار يُحفظ في متصفحه فقط (لا يُرسل لأي خادم)
+  const setBg = name => {
+    const img = store.get('kq_win_img');
+    if (name === 'image' && !img) name = 'night';
+    if (!WIN_BGS.some(([k]) => k === name) && name !== 'image') name = 'night';
+    ov.dataset.bg = name; ov.style.backgroundImage = name === 'image' ? `linear-gradient(rgba(0,0,0,.4),rgba(0,0,0,.58)),url("${img}")` : '';
+    store.set('kq_win_bg', name); $$('button[data-bg]', bar).forEach(b => b.classList.toggle('on', b.dataset.bg === name));
+  };
+  const file = h('input', { type: 'file', accept: 'image/*', class: 'hide', onchange: wrapFail(async () => {
+    const f = file.files[0]; if (!f) return; const url = await compressPhoto(f); file.value = '';
+    store.set('kq_win_img', url); setBg('image');
+  }) });
+  const bar = h('div', { class: 'wbar' }, WIN_BGS.map(([k, l]) => h('button', { 'data-bg': k, onclick: () => setBg(k) }, l)),
+    h('button', { 'data-bg': 'image', onclick: () => store.get('kq_win_img') ? setBg('image') : file.click() }, '🖼 صورتي'),
+    h('button', { onclick: () => file.click(), title: 'اختيار صورة خلفية من جهازك' }, '⬆ رفع صورة'), h('button', { onclick: () => draw() }, '↻ إعادة الحركة'), file);
   const draw = () => {
-    mount(ov, h('button', { class: 'x', onclick: close, title: 'إغلاق' }, '✕'), h('img', { src: CFG.logo, alt: '', style: { width: '90px', height: '90px', objectFit: 'contain', background: '#fff', borderRadius: '18px', padding: '6px', marginTop: '6px' } }),
+    timers.splice(0).forEach(clearTimeout);
+    mount(wc, h('img', { src: CFG.logo, alt: '', style: { width: '90px', height: '90px', objectFit: 'contain', background: '#fff', borderRadius: '18px', padding: '6px', marginTop: '6px' } }),
       h('h1', null, 'الفائزون'), h('div', { class: 'cn' }, CFG.campaign_name + ' — مسابقة المعتمرين'),
       mode === 'all' ? podium(ordered(null).slice(0, 3))
-        : [['M', 'الفائزون — الرجال'], ['F', 'الفائزات — النساء']].map(([g, t]) => h('div', { class: 'grp' }, h('h2', null, t), ordered(g).length ? podium(ordered(g).slice(0, 3)) : h('p', null, 'لا توجد نتائج'))),
-      h('button', { class: 'btn gold mt', onclick: draw }, 'إعادة الحركة'));
+        : [['M', 'الفائزون — الرجال'], ['F', 'الفائزات — النساء']].map(([g, t]) => h('div', { class: 'grp' }, h('h2', null, t), ordered(g).length ? podium(ordered(g).slice(0, 3)) : h('p', null, 'لا توجد نتائج'))));
+    [[2500, 170], [4300, 120]].forEach(([ms, n]) => timers.push(setTimeout(() => fx?.burst(n), ms)));      // احتفال عند ظهور الأول
   };
-  const ov = h('div', { class: 'win' }); document.body.append(ov); document.addEventListener('keydown', key);
+  ov.append(canvas, h('div', { class: 'rays' }), h('div', { class: 'glow' }), h('button', { class: 'x', onclick: close, title: 'إغلاق' }, '✕'), wc, bar);
+  document.body.append(ov); document.addEventListener('keydown', key);
+  fx = winFx(canvas); setBg(store.get('kq_win_bg', 'night'));
   ov.requestFullscreen?.().catch(() => {}); draw();
 }
 
@@ -1937,10 +2273,12 @@ const ADMIN_VIEWS = { home: viewHome, questions: viewQuestions, participants: vi
 let firstRoute = true;
 async function route() {
   adminLeave();
-  if (!firstRoute) { try { await loadConfig(); } catch { /* نكمل بالإعدادات السابقة */ } }   // تحديث الحالة عند كل تنقل
+  const hs = location.hash || '#/', prac = hs.startsWith('#/practice');
+  if (PRACTICE && !prac) exitPractice();
+  if (!firstRoute && !prac) { try { await loadConfig(); } catch { /* نكمل بالإعدادات السابقة */ } }   // تحديث الحالة عند كل تنقل
   firstRoute = false;
-  const hs = location.hash || '#/';
-  if (hs.startsWith('#/admin')) await adminBoot();
+  if (prac) await bootPractice();
+  else if (hs.startsWith('#/admin')) await adminBoot();
   else if (hs.startsWith('#/review/')) await bootReview(decodeURIComponent(hs.slice(9)).trim());
   else await bootParticipant();
 }
