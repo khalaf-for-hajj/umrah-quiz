@@ -1152,6 +1152,12 @@ function createLocalBackend(opts = {}) {
 
     /* ---------- الرحلات ---------- */
     admin_list_trips() { return [...db.trips].reverse(); },
+    admin_delete_trips({ p_ids }) {
+      if (!Array.isArray(p_ids) || !p_ids.length) fail('لم تحدّد أي رحلة للحذف');
+      if (p_ids.length > 100) fail('الحد الأقصى 100 رحلة في المرة الواحدة');
+      const n0 = db.trips.length; db.trips = db.trips.filter(t => !p_ids.includes(t.id));
+      return { ok: true, deleted: n0 - db.trips.length };
+    },
     admin_reset_trip({ p_trip_name, p_set_ids }) {
       const s = S();
       if (state() === 'open') fail('المسابقة مفتوحة الآن. أنهِها أولاً ثم أعد الضبط لرحلة جديدة');
@@ -1166,7 +1172,7 @@ function createLocalBackend(opts = {}) {
       let archived = false;
       if (real || realAtt.length) {
         const fin = realAtt.filter(a => a.finished_at);
-        db.trips.push({ id: db.trips.length + 1, trip_name: s.trip_name, set_names: db.sets.filter(z => s.question_set_ids.includes(z.id)).map(z => z.name),
+        db.trips.push({ id: Math.max(0, ...db.trips.map(t => t.id)) + 1, trip_name: s.trip_name, set_names: db.sets.filter(z => s.question_set_ids.includes(z.id)).map(z => z.name),
           closed_at: iso(s.closed_at ?? s.ends_at), archived_at: iso(Date.now()), registered: real, finished: fin.length,
           avg_points: fin.length ? Math.round(10 * fin.reduce((t, a) => t + a.total_points, 0) / fin.length) / 10 : null,
           winners: ranking().filter(r => !r.is_test).slice(0, 3).map(r => ({ rank: r.rnk, name: r.name, gender: r.gender, bus: r.bus_name, points: r.points, correct: r.correct_count, ms: r.total_ms })) });
@@ -1881,11 +1887,27 @@ async function viewSettings() {
 
   const setBoxes = sets.map(z => h('label', { class: 'switch' }, h('input', { type: 'checkbox', 'data-set': z.id, checked: s.question_set_ids.includes(z.id), disabled: lockedSets }),
     h('span', null, z.name, h('div', { class: 'hint' }, `${z.active} سؤال مفعّل من ${z.total}`))));
+  // سجل الرحلات: للمشرف فقط، ويمكن تحديد رحلات وحذفها من السجل
+  const tripSel = new Set(), tripName = t => t.trip_name || 'بدون اسم';
+  const tripDel = btnAct('🗑 حذف المحدد', 'sm danger', wrapFail(async () => {
+    const chosen = trips.filter(t => tripSel.has(t.id)), n = chosen.length; if (!n) return;
+    const named = n <= 3 ? '«' + chosen.map(tripName).join('» و«') + '»' : `${n} رحلات`;
+    if (!(await confirmDlg({ title: 'حذف من سجل الرحلات؟', text: `سيُحذف ${named} من السجل نهائياً (الملخص فقط: الاسم والأعداد والفائزون). لا يتأثر المشتركون ولا الأسئلة ولا الرحلة الحالية، ولا يمكن التراجع.`,
+      ok: 'احذف من السجل', danger: true, requireText: n > 3 ? 'حذف' : null }))) return;
+    const r = await rpc('admin_delete_trips', { p_ids: chosen.map(t => t.id) }); toast(`حُذفت ${r.deleted} من السجل`, 'ok'); adminBoot();
+  }));
+  tripDel.disabled = true;
+  const syncTrips = () => { tripDel.disabled = !tripSel.size; tripDel.textContent = tripSel.size ? `🗑 حذف المحدد (${tripSel.size})` : '🗑 حذف المحدد'; allTrips.checked = tripSel.size === trips.length; };
+  const tripBoxes = trips.map(t => h('input', { type: 'checkbox', 'aria-label': 'تحديد ' + tripName(t), onchange: e => { e.target.checked ? tripSel.add(t.id) : tripSel.delete(t.id); syncTrips(); } }));
+  const allTrips = h('input', { type: 'checkbox', 'aria-label': 'تحديد كل الرحلات', onchange: e => { tripBoxes.forEach((c, i) => { c.checked = e.target.checked; e.target.checked ? tripSel.add(trips[i].id) : tripSel.delete(trips[i].id); }); syncTrips(); } });
   const tripsTbl = trips.length ? h('div', { class: 'card' }, h('h3', null, '🗂️ سجل الرحلات السابقة'),
-    tbl(['الرحلة', 'الأسئلة', 'انتهت', 'المسجلون', 'أنهوا', 'متوسط النقاط', 'الفائزون'], trips.map(t => h('tr', null,
-      h('td', { class: 'bold' }, t.trip_name || 'بدون اسم'), h('td', { class: 'small' }, (t.set_names || []).join('، ') || '—'), h('td', { class: 'small' }, t.closed_at ? fmtDate(t.closed_at) : '—'),
+    h('p', { class: 'hint' }, 'ملخصات الرحلات المنتهية، وتظهر لك وحدك (لا تصل للمعتمرين). حدّد ما تريد حذفه من السجل ثم اضغط «حذف المحدد».'),
+    tbl([allTrips, 'الرحلة', 'الأسئلة', 'انتهت', 'المسجلون', 'أنهوا', 'متوسط النقاط', 'الفائزون'], trips.map((t, i) => h('tr', null,
+      h('td', null, tripBoxes[i]),
+      h('td', { class: 'bold' }, tripName(t)), h('td', { class: 'small' }, (t.set_names || []).join('، ') || '—'), h('td', { class: 'small' }, t.closed_at ? fmtDate(t.closed_at) : '—'),
       h('td', { class: 'num' }, t.registered), h('td', { class: 'num' }, t.finished), h('td', { class: 'num' }, t.avg_points ?? '—'),
-      h('td', { class: 'small' }, (t.winners || []).map(w => `${medal(w.rank)} ${w.name}`).join('  ')))))) : null;
+      h('td', { class: 'small' }, (t.winners || []).map(w => `${medal(w.rank)} ${w.name}`).join('  '))))),
+    h('div', { class: 'row mt' }, tripDel)) : null;
   body(
     h('div', { class: 'card' }, h('h3', null, '🧳 الرحلة الحالية'),
       h('div', { class: 'field' }, h('label', null, 'اسم الرحلة'), val('trip_name', s.trip_name, { maxlength: 80, placeholder: 'مثال: رحلة رجب — الأسبوع الأول' })),
